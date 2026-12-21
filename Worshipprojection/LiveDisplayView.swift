@@ -4,7 +4,16 @@ import UIKit
 struct LiveDisplayView: View {
     @ObservedObject var manager: LyricManager
     @ObservedObject var backgroundManager: BackgroundManager
+    @ObservedObject private var backgroundTransition: BackgroundTransitionStore
+    let displayID: BackgroundDisplayID
     
+    init(manager: LyricManager, backgroundManager: BackgroundManager, displayID: BackgroundDisplayID) {
+        self.manager = manager
+        self.backgroundManager = backgroundManager
+        self.displayID = displayID
+        _backgroundTransition = ObservedObject(wrappedValue: backgroundManager.backgroundTransitionStore)
+    }
+
     var body: some View {
         ZStack {
             // 1. 最底層黑布：防止轉場時透出白邊
@@ -33,11 +42,17 @@ struct LiveDisplayView: View {
 
     private var lyricDisplay: some View {
         ZStack {
-            BackgroundPlayerView(
-                item: backgroundManager.selectedBackground,
-                replayToken: backgroundManager.backgroundReplayToken
-            )
-                .zIndex(0)
+            Color.clear
+            if let outgoing = backgroundTransition.outgoing {
+                BackgroundPlayerView(item: outgoing, displayID: displayID, playbackCoordinator: backgroundManager.backgroundPlaybackCoordinator)
+                    .opacity(1 - backgroundTransition.progress)
+                    .zIndex(0)
+            }
+            if let incoming = backgroundTransition.incoming {
+                BackgroundPlayerView(item: incoming, displayID: displayID, playbackCoordinator: backgroundManager.backgroundPlaybackCoordinator)
+                    .opacity(backgroundTransition.progress)
+                    .zIndex(1)
+            }
             
             // 4.1 修改後的頂層歌詞內容
             GeometryReader { geo in

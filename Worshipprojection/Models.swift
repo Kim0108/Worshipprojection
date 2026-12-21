@@ -244,6 +244,39 @@ struct Song: Identifiable, Codable, Hashable {
   //  static func == (lhs: Song, rhs: Song) -> Bool { lhs.id == rhs.id }
 }
 
+struct SongLibraryFolder: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var songIDs: [UUID] = []
+}
+
+/// A scheduled copy of a library song. The entry ID distinguishes repeated
+/// appearances; sourceSongID links edits back to the library while it exists.
+struct SetlistEntry: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var sourceSongID: UUID
+    var song: Song
+
+    init(id: UUID = UUID(), sourceSongID: UUID, song: Song) {
+        self.id = id
+        self.sourceSongID = sourceSongID
+        self.song = song
+    }
+
+    init(song: Song) {
+        self.init(sourceSongID: song.id, song: song)
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, sourceSongID, song }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        song = try container.decode(Song.self, forKey: .song)
+        sourceSongID = try container.decodeIfPresent(UUID.self, forKey: .sourceSongID) ?? song.id
+    }
+}
+
 struct LiveSyncState: Codable {
     var lyric: String
     var style: TextSettings
@@ -254,6 +287,8 @@ struct WorshipProjectPackage: Codable {
     var songs: [Song]
     var todaySetlist: [Song]
     var todaySetlistIDs: [UUID]? = nil
+    var todaySetlistEntries: [SetlistEntry]? = nil
+    var songFolders: [SongLibraryFolder]? = nil
 }
 
 extension UTType {
@@ -321,11 +356,49 @@ extension WorshipProjectPackage {
             output.append("")
         }
 
+        let entries: [SetlistEntry]
+        if let todaySetlistEntries {
+            entries = todaySetlistEntries
+        } else if let todaySetlistIDs {
+            entries = todaySetlistIDs.compactMap { id in
+                songs.first(where: { $0.id == id }).map(SetlistEntry.init(song:))
+            }
+        } else {
+            entries = todaySetlist.map(SetlistEntry.init(song:))
+        }
+        let portablePackage = WorshipProjectPackage(
+            exportedAt: exportedAt,
+            songs: songs,
+            todaySetlist: entries.map(\.song),
+            todaySetlistEntries: entries,
+            songFolders: songFolders
+        )
+        if let data = try? JSONEncoder().encode(portablePackage) {
+            output.append("# PackageJSONBase64: \(data.base64EncodedString())")
+        }
+
         return output.joined(separator: "\n")
     }
 
     static func textPackage(from text: String) -> WorshipProjectPackage {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
+        if let encodedPackageLine = normalized
+            .components(separatedBy: "\n")
+            .first(where: { $0.hasPrefix("# PackageJSONBase64: ") }) {
+            let payload = encodedPackageLine.replacingOccurrences(of: "# PackageJSONBase64: ", with: "")
+            if let data = Data(base64Encoded: payload),
+               let package = try? JSONDecoder().decode(WorshipProjectPackage.self, from: data) {
+                return package
+            }
+        }
+        let encodedEntries = normalized
+            .components(separatedBy: "\n")
+            .first { $0.hasPrefix("# SetlistEntriesBase64: ") }
+            .flatMap { line -> [SetlistEntry]? in
+                let payload = line.replacingOccurrences(of: "# SetlistEntriesBase64: ", with: "")
+                guard let data = Data(base64Encoded: payload) else { return nil }
+                return try? JSONDecoder().decode([SetlistEntry].self, from: data)
+            }
         let chunks = normalized.components(separatedBy: "\n## Song:")
         var songs: [Song] = []
 
@@ -394,7 +467,12 @@ extension WorshipProjectPackage {
             }
         }
 
-        return WorshipProjectPackage(exportedAt: Date(), songs: songs, todaySetlist: songs)
+        return WorshipProjectPackage(
+            exportedAt: Date(),
+            songs: songs,
+            todaySetlist: encodedEntries?.map(\.song) ?? songs,
+            todaySetlistEntries: encodedEntries
+        )
     }
 }
 

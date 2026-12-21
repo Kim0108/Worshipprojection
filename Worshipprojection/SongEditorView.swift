@@ -7,6 +7,9 @@ struct SongEditorView: View {
     @Environment(\.dismiss) var dismiss
 
     var editingSong: Song? = nil
+    var editingFromSetlist = false
+    var sourceSongID: UUID? = nil
+    var destinationFolderID: UUID? = nil
 
     @State private var title: String = ""
     @State private var rawText: String = ""
@@ -322,7 +325,7 @@ struct SongEditorView: View {
 
     private func prepareInitialData() {
         if let song = editingSong {
-            let canonicalSong = manager.canonicalSong(for: song)
+            let canonicalSong = editingFromSetlist ? song : manager.canonicalSong(for: song)
             title = canonicalSong.title
             rawText = canonicalSong.rawText
 
@@ -389,7 +392,7 @@ struct SongEditorView: View {
         let newColorData = ColorData(r: Double(red), g: Double(green), b: Double(blue))
 
         if let song = editingSong {
-            var updated = manager.canonicalSong(for: song)
+            var updated = editingFromSetlist ? song : manager.canonicalSong(for: song)
             updated.title = title.trimmingCharacters(in: .whitespacesAndNewlines)
             updated.rawText = finalRawText
 
@@ -403,7 +406,11 @@ struct SongEditorView: View {
             updated.style.horizontalAlignment = horizontalAlignment
             updated.style.textColor = newColorData
 
-            manager.updateSong(updated)
+            if editingFromSetlist {
+                manager.updateSetlistSong(updated, sourceSongID: sourceSongID ?? song.id)
+            } else {
+                manager.updateSong(updated)
+            }
         } else {
             manager.addSong(
                 title: title.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -416,7 +423,8 @@ struct SongEditorView: View {
                 horizontalPaddingRatio: CGFloat(horizontalPaddingRatio),
                 backgroundDimOpacity: backgroundDimOpacity,
                 horizontalAlignment: horizontalAlignment,
-                textColor: textColor
+                textColor: textColor,
+                folderID: destinationFolderID
             )
         }
         dismiss()
