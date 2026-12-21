@@ -8,8 +8,10 @@ class BackgroundManager: ObservableObject {
         didSet { saveBackgrounds() }
     }
     @Published var activeBackgroundFolderID: UUID?
-    @Published var storageUsageString: String = "計算中..."
-    @Published var memoryUsageString: String = "計算中..."
+    private let resourceMonitor = DeviceResourceMonitor()
+    private var resourceObservation: AnyCancellable?
+    var storageUsageString: String { resourceMonitor.storageUsageString }
+    var memoryUsageString: String { resourceMonitor.memoryUsageString }
     @Published var previousBackground: BackgroundItem? = nil
     @Published var backgroundReplayToken = 0
     @Published var selectedBackground: BackgroundItem? {
@@ -27,7 +29,6 @@ class BackgroundManager: ObservableObject {
         backgroundReplayToken += 1
     }
 
-    private var memoryTimer: AnyCancellable?
 
     private var backgroundsURL: URL {
         documentsDirectory.appendingPathComponent("backgrounds_v2.json")
@@ -43,8 +44,10 @@ class BackgroundManager: ObservableObject {
 
     init() {
         loadBackgrounds()
+        resourceObservation = resourceMonitor.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
         updateStorageUsage()
-        startMemoryMonitoring()
+        resourceMonitor.startMonitoring()
         clearTempDirectory()
     }
 
@@ -260,55 +263,9 @@ class BackgroundManager: ObservableObject {
         updateMemoryUsage()
     }
 
-    func updateStorageUsage() {
-        let fileManager = FileManager.default
-        do {
-            let fileURLs = try fileManager.contentsOfDirectory(at: documentsDirectory, includingPropertiesForKeys: [.fileSizeKey], options: [])
-            var totalSize: Int64 = 0
-            for fileURL in fileURLs {
-                let resourceValues = try fileURL.resourceValues(forKeys: [.fileSizeKey])
-                if let fileSize = resourceValues.fileSize {
-                    totalSize += Int64(fileSize)
-                }
-            }
-            let formatter = ByteCountFormatter()
-            formatter.allowedUnits = [.useMB, .useGB]
-            formatter.countStyle = .file
+    func updateStorageUsage() { resourceMonitor.updateStorageUsage() }
 
-            DispatchQueue.main.async {
-                self.storageUsageString = formatter.string(fromByteCount: totalSize)
-            }
-        } catch {
-            print("❌ 計算硬碟空間失敗: \(error)")
-        }
-    }
-
-    private func startMemoryMonitoring() {
-        memoryTimer = Timer.publish(every: 2.0, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                self?.updateMemoryUsage()
-            }
-    }
-
-    private func updateMemoryUsage() {
-        var info = mach_task_basic_info()
-        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info_data_t>.size / MemoryLayout<integer_t>.size)
-
-        let kerr = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
-            }
-        }
-
-        if kerr == KERN_SUCCESS {
-            let usedBytes = Double(info.resident_size)
-            let usedMB = usedBytes / 1024.0 / 1024.0
-            DispatchQueue.main.async {
-                self.memoryUsageString = String(format: "%.1f MB", usedMB)
-            }
-        }
-    }
+    private func updateMemoryUsage() { resourceMonitor.updateMemoryUsage() }
 
     private func saveBackgrounds() {
         do {
@@ -334,16 +291,5 @@ class BackgroundManager: ObservableObject {
         }
     }
 
-    func clearTempDirectory() {
-        let tempDirectory = FileManager.default.temporaryDirectory
-        do {
-            let tempFiles = try FileManager.default.contentsOfDirectory(at: tempDirectory, includingPropertiesForKeys: nil, options: [])
-            for file in tempFiles {
-                try FileManager.default.removeItem(at: file)
-                print("🧹 成功清除殘留暫存檔：\(file.lastPathComponent)")
-            }
-        } catch {
-            print("❌ 清除暫存檔失敗：\(error)")
-        }
-    }
+    func clearTempDirectory() { resourceMonitor.clearImportTemporaryFiles() }
 }

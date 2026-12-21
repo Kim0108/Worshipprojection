@@ -137,7 +137,8 @@ struct VideoPickerTransferable: Transferable {
         } importing: { received in
             // 建立暫存路徑
             let fileName = received.file.lastPathComponent
-            let tempCopy = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+            let tempCopy = FileManager.default.temporaryDirectory
+                .appendingPathComponent("worshipprojection-transfer-\(UUID().uuidString)-\(fileName)")
             
             // 如果暫存檔已存在則先刪除
             if FileManager.default.fileExists(atPath: tempCopy.path) {
