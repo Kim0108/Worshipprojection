@@ -14,6 +14,7 @@ final class BackgroundPlaybackCoordinator {
         var players: [BackgroundDisplayID: AVQueuePlayer] = [:]
         var loopers: [BackgroundDisplayID: AVPlayerLooper] = [:]
         var started: Set<BackgroundDisplayID> = []
+        var lastRecovery: [BackgroundDisplayID: Date] = [:]
         init(item: BackgroundItem) { self.item = item }
     }
 
@@ -67,6 +68,15 @@ final class BackgroundPlaybackCoordinator {
 
     private func synchronizePlayers() {
         for session in sessions.values {
+            for (display, player) in session.players where player.currentItem?.status == .failed {
+                if let last = session.lastRecovery[display], Date().timeIntervalSince(last) < 3 { continue }
+                session.lastRecovery[display] = Date()
+                session.loopers[display]?.disableLooping()
+                session.loopers[display] = nil
+                player.removeAllItems()
+                session.loopers[display] = AVPlayerLooper(player: player, templateItem: AVPlayerItem(url: session.item.fileURL))
+                session.started.remove(display)
+            }
             let ready = session.players.reduce(into: [BackgroundDisplayID: AVQueuePlayer]()) { result, pair in
                 if pair.value.currentItem?.status == .readyToPlay { result[pair.key] = pair.value }
             }
@@ -82,6 +92,10 @@ final class BackgroundPlaybackCoordinator {
                 masterDisplay = ready[.external] != nil ? .external : ready.keys.first!
             }
             let master = ready[masterDisplay]!
+
+            if session.started.contains(masterDisplay), master.rate == 0 {
+                master.setRate(1, time: master.currentTime(), atHostTime: hostTime(after: 0.1))
+            }
 
             if session.started.isEmpty {
                 guard ready.count == session.players.count else { continue }
