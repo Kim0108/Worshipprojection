@@ -54,8 +54,9 @@ final class SetlistStore: ObservableObject {
         }
     }
 
+    private lazy var entriesSaver = DebouncedSaver<[SetlistEntry]>(url: currentURL)
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(entries) else { return }
-        try? data.write(to: currentURL, options: .atomic)
+        entriesSaver.schedule(entries)
     }
 }

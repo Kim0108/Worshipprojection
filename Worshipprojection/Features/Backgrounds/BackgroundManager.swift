@@ -273,13 +273,10 @@ class BackgroundManager: ObservableObject {
 
     private func updateMemoryUsage() { resourceMonitor.updateMemoryUsage() }
 
+    private lazy var backgroundsSaver = DebouncedSaver<[BackgroundFolder]>(url: backgroundFoldersURL)
+
     private func saveBackgrounds() {
-        do {
-            let data = try JSONEncoder().encode(backgroundFolders)
-            try data.write(to: backgroundFoldersURL)
-        } catch {
-            print("❌ 背景庫存檔失敗: \(error)")
-        }
+        backgroundsSaver.schedule(backgroundFolders)
     }
 
     private func loadBackgrounds() {

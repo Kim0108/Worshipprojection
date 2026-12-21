@@ -82,13 +82,14 @@ final class SongLibraryStore: ObservableObject {
         folders = updated
     }
 
+    private lazy var songsSaver = DebouncedSaver<[Song]>(url: fileURL)
+    private lazy var foldersSaver = DebouncedSaver<[SongLibraryFolder]>(url: foldersURL)
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(songs) else { return }
-        try? data.write(to: fileURL, options: .atomic)
+        songsSaver.schedule(songs)
     }
 
     private func saveFolders() {
-        guard let data = try? JSONEncoder().encode(folders) else { return }
-        try? data.write(to: foldersURL, options: .atomic)
+        foldersSaver.schedule(folders)
     }
 }
