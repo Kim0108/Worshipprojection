@@ -8,9 +8,9 @@ final class SetlistStore: ObservableObject {
         didSet { save() }
     }
 
-    private let currentURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private let currentURL = ProjectStorage.directory
         .appendingPathComponent("setlist_v3.json")
-    private let legacyURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private let legacyURL = ProjectStorage.directory
         .appendingPathComponent("setlist_v2.json")
 
     init() {

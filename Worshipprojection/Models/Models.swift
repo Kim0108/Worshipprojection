@@ -2,6 +2,19 @@ import SwiftUI
 import Foundation
 internal import UniformTypeIdentifiers
 
+enum ProjectStorage {
+    static let directory: URL = {
+        #if os(macOS)
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let directory = base.appendingPathComponent("WorshipProjection Console", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+        #else
+        return FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        #endif
+    }()
+}
+
 enum AppRole: String, CaseIterable, Identifiable {
     case broadcaster
     case teleprompter
@@ -163,7 +176,7 @@ struct BackgroundItem: Identifiable, Codable, Hashable {
     
     // 計算屬性：取得檔案的實體 URL
     var fileURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        ProjectStorage.directory
             .appendingPathComponent(fileName)
     }
 }
@@ -180,7 +193,7 @@ struct SlideItem: Identifiable, Codable, Hashable {
     var displayName: String
 
     var fileURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        ProjectStorage.directory
             .appendingPathComponent(fileName)
     }
 }
