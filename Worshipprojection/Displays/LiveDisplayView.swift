@@ -30,11 +30,8 @@ struct LiveDisplayView: View {
 
     @ViewBuilder
     private var slideDisplay: some View {
-        if let slide = manager.activeSlide,
-           let image = UIImage(contentsOfFile: slide.fileURL.path) {
-            Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+        if let slide = manager.activeSlide {
+            CachedFileImage(url: slide.fileURL, maxPixelSize: 2560, contentMode: .fit)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.opacity.animation(.easeInOut(duration: 0.25)))
         }

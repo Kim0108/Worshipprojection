@@ -25,19 +25,12 @@ struct BackgroundPlayerView: View {
                                 player = playbackCoordinator.attach(item, display: displayID)
                             }
                 } else {
-                        // 圖片顯示層
-                        if let data = try? Data(contentsOf: item.fileURL),
-                           let uiImage = UIImage(data: data) {
-                            Image(uiImage: uiImage)
-                                .resizable()
-                                .aspectRatio(contentMode: .fill)
-                                .frame(width: geo.size.width, height: geo.size.height)
-                                .clipped()
-                                .transition(.opacity.animation(.easeInOut(duration: 0.5)))
-                        } else {
-                            Text("圖片載入失敗")
-                                .foregroundColor(.gray)
-                        }
+                        // 圖片顯示層：經 ImageCache 快取＋降採樣，
+                        // 不在 body 內同步讀檔解碼（淡化重繪時會反覆解碼原圖）
+                        CachedFileImage(url: item.fileURL, maxPixelSize: 2560, contentMode: .fill)
+                            .frame(width: geo.size.width, height: geo.size.height)
+                            .clipped()
+                            .transition(.opacity.animation(.easeInOut(duration: 0.5)))
                 }
             }
         }
