@@ -8,7 +8,7 @@ struct MacConsoleApp: App {
     var body: some Scene {
         WindowGroup("敬拜投影控制台") {
             MacConsoleView(console: console)
-                .frame(minWidth: 850, minHeight: 560)
+                .frame(minWidth: 650, minHeight: 560)
         }
         .defaultSize(width: 1200, height: 760)
         .commands {

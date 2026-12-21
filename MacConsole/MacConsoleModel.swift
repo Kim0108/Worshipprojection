@@ -10,14 +10,15 @@ final class MacConsoleModel: ObservableObject {
     let setlist = SetlistStore()
     let transition = BackgroundTransitionStore()
     let playback = BackgroundPlaybackCoordinator()
-    let liveOutput = LiveOutputService()
-    var web: WebTeleprompterServer { liveOutput.webServer }
     let output = MacProjectionWindow()
+    let web = WebTeleprompterServer()
 
-    @Published var mode: ProjectionMode = .lyricsWithBackground
-    @Published var liveText = ""
-    @Published var liveStyle = TextSettings()
-    @Published var blackout = false
+    @Published var mode: ProjectionMode = .lyricsWithBackground { didSet { updateWeb() } }
+    @Published var liveText = "" { didSet { updateWeb() } }
+    @Published private(set) var liveSongID: UUID?
+    @Published private(set) var liveSegmentID: UUID?
+    @Published var liveStyle = TextSettings() { didSet { updateWeb() } }
+    @Published var blackout = false { didSet { updateWeb() } }
     @Published var backgrounds: [BackgroundFolder] = [] { didSet { save(backgrounds, as: "background_folders_v1.json") } }
     @Published var slides: [SlideFolder] = [] { didSet { save(slides, as: "slide_folders_v1.json") } }
     @Published var selectedBackground: BackgroundItem? {
@@ -29,7 +30,6 @@ final class MacConsoleModel: ObservableObject {
     @Published var screenID: NSNumber?
     @Published var screens: [NSScreen] = []
     @Published var projectionOpen = false
-    @Published var webStatus = ""
     @Published var errorMessage: String?
     private var subscriptions = Set<AnyCancellable>()
     private var screenObserver: NSObjectProtocol?
@@ -51,9 +51,6 @@ final class MacConsoleModel: ObservableObject {
             }.store(in: &subscriptions)
         }
         transition.objectWillChange.sink { [weak self] _ in
-            DispatchQueue.main.async { self?.objectWillChange.send() }
-        }.store(in: &subscriptions)
-        liveOutput.objectWillChange.sink { [weak self] _ in
             DispatchQueue.main.async { self?.objectWillChange.send() }
         }.store(in: &subscriptions)
         output.onClose = { [weak self] in self?.projectionOpen = false }
@@ -97,31 +94,33 @@ final class MacConsoleModel: ObservableObject {
     func take(_ segment: LyricSegment, from song: Song) {
         mode = .lyricsWithBackground
         liveStyle = song.style
+        liveSongID = song.id
+        liveSegmentID = segment.id
         liveText = segment.content
         blackout = false
-        publish()
     }
 
-    func publish() {
-        liveOutput.publish(LiveSyncState(lyric: blackout || mode == .slides ? "" : liveText, style: liveStyle))
+    func clearLyrics() {
+        liveText = ""
+        liveSongID = nil
+        liveSegmentID = nil
+    }
+
+    private var webState: LiveSyncState {
+        LiveSyncState(lyric: blackout || mode == .slides ? "" : liveText, style: liveStyle)
+    }
+
+    private func updateWeb() {
+        web.publish(webState)
+    }
+
+    func toggleWeb() {
+        if web.isRunning { web.stop() }
+        else { web.start(initialState: webState) }
     }
 
     func toggleBlackout() {
         blackout.toggle()
-        publish()
-    }
-
-    func toggleSync() {
-        if liveOutput.multipeerManager.isActive { liveOutput.leaveRole() }
-        else { liveOutput.setRole(.broadcaster); publish() }
-    }
-
-    func toggleWeb() {
-        if web.isRunning {
-            web.stop()
-        } else {
-            web.start(initialState: LiveSyncState(lyric: blackout || mode == .slides ? "" : liveText, style: liveStyle))
-        }
     }
 
     var activeSlides: [SlideItem] {
@@ -137,7 +136,6 @@ final class MacConsoleModel: ObservableObject {
         slideIndex = index
         mode = .slides
         blackout = false
-        publish()
     }
 
     func step(_ delta: Int) {

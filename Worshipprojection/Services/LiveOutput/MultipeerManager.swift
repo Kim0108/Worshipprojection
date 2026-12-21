@@ -1,23 +1,12 @@
 import Foundation
 import MultipeerConnectivity
-#if os(macOS)
-import AppKit
-#else
 import UIKit
-#endif
 internal import Combine
 
 class MultipeerManager: NSObject, ObservableObject {
     // ⚠️ 務必確保你的 Info.plist 裡面的 Bonjour 服務名稱是 _worship-sync._tcp 和 _worship-sync._udp
     private let serviceType = "worship-sync"
-    private let myPeerId: MCPeerID = {
-        #if os(macOS)
-        let name = Host.current().localizedName ?? "Mac"
-        return MCPeerID(displayName: String(name.prefix(15)))
-        #else
-        return MCPeerID(displayName: UIDevice.current.name)
-        #endif
-    }()
+    private let myPeerId = MCPeerID(displayName: UIDevice.current.name)
     
     // 為了雙向連線，我們同時宣告廣播與搜尋器
     private var advertiser: MCNearbyServiceAdvertiser?

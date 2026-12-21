@@ -55,9 +55,13 @@ final class WebTeleprompterServer: ObservableObject {
         switch state {
         case .ready:
             isRunning = true
-            let ip = Self.localIPAddress() ?? "本機 IP"
-            urlString = "http://\(ip):\(port.rawValue)"
-            statusMessage = "已啟動"
+            if let ip = Self.localIPAddress() {
+                urlString = "http://\(ip):\(port.rawValue)"
+                statusMessage = "已啟動"
+            } else {
+                urlString = nil
+                statusMessage = "已啟動，尚未取得區域網路網址"
+            }
         case .failed(let error):
             isRunning = false
             urlString = nil
@@ -211,11 +215,15 @@ final class WebTeleprompterServer: ObservableObject {
 
         for pointer in sequence(first: firstInterface, next: { $0.pointee.ifa_next }) {
             let interface = pointer.pointee
-            let family = interface.ifa_addr.pointee.sa_family
-            guard family == UInt8(AF_INET) else { continue }
+            guard let interfaceAddress = interface.ifa_addr,
+                  interfaceAddress.pointee.sa_family == UInt8(AF_INET) else { continue }
 
             let name = String(cString: interface.ifa_name)
+            #if os(macOS)
+            guard name.hasPrefix("en") else { continue }
+            #else
             guard name == "en0" || name == "en1" else { continue }
+            #endif
 
             var hostname = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             getnameinfo(
