@@ -447,6 +447,11 @@ extension ContentView {
                                 manager.removeSetlistEntries(withIDs: [row.id])
                             } label: { Label("從今日流程移除", systemImage: "minus.circle") }
                         } else {
+                            Button {
+                                manager.addToSetlist(song)
+                            } label: {
+                                Label("新增至今日流程", systemImage: "star.badge.plus")
+                            }
                             songFolderMoveMenu(ids: [row.sourceSongID])
                             Button(role: .destructive) {
                                 if let idx = manager.allSongs.firstIndex(where: { $0.id == row.sourceSongID }) {
