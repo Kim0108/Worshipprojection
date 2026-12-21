@@ -31,9 +31,10 @@ final class SlideLibraryStore: ObservableObject {
         }
     }
 
+    private lazy var foldersSaver = DebouncedSaver<[SlideFolder]>(url: foldersURL)
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(folders) else { return }
-        try? data.write(to: foldersURL, options: .atomic)
+        foldersSaver.schedule(folders)
     }
 
     var activeFolder: SlideFolder? {
