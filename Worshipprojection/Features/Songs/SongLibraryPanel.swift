@@ -27,6 +27,8 @@ struct SongLibraryPanel: View {
             HStack {
                 Text(manager.currentCategory == .all ? "所有歌曲" : "今日流程")
                     .font(.headline)
+                    // 切換分類時標題直接換字，不跟著列表動畫淡化，避免新舊標題重疊殘影
+                    .animation(nil, value: manager.currentCategory)
                 Spacer()
                 if manager.currentCategory == .today && !manager.todaySetlistEntries.isEmpty {
                     Button(isReorderingSetlist ? "完成" : "排序") {

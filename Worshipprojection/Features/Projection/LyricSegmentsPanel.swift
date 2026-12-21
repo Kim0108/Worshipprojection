@@ -58,6 +58,8 @@ struct LyricSegmentsPanel: View {
                         }
                     }
                     .padding()
+                    // 底部多留一段，讓最後一排段落能捲到半透明 tab bar 上方，不被蓋住誤觸
+                    .padding(.bottom, 72)
                 }
             } else {
                 ContentUnavailableView("選取歌曲以顯示段落", systemImage: "hand.tap")
