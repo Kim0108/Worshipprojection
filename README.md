@@ -167,8 +167,10 @@ chmod 777 ipagen.sh
 App 使用本機沙盒儲存資料：
 
 - `songs_v2.json`: 所有歌曲
-- `setlist_v2.json`: 今日流程
+- `song_folders_v1.json`: 歌曲資料夾及歌曲歸屬
+- `setlist_v3.json`: 今日流程項目與歌曲快照
 - `background_folders_v1.json`: 背景資料夾
+- `backgrounds_v2.json`: 舊版背景庫
 - `slide_folders_v1.json`: 簡報資料夾
 - 背景與投影片素材檔案存放於 App Documents 目錄
 
@@ -176,28 +178,35 @@ App 使用本機沙盒儲存資料：
 
 - 舊背景庫會搬入「預設背景」
 - 舊投影片庫會搬入「預設簡報」
+- 若沒有可讀取的 `setlist_v3.json`，會嘗試從 `setlist_v2.json` 載入今日流程。
 
 ## 專案結構
 
 ```text
 Worshipprojection/
-├── WorshipprojectionApp.swift       # App 入口與 A/B 模式切換
-├── ContentView.swift                # 敬拜歌詞＋背景模式主畫面
-├── SlideModeView.swift              # PPT 簡報模式主畫面
-├── SlideMainPanel.swift             # 簡報模式預覽與控制台
-├── SlideLibraryPanel.swift          # 簡報資料夾與投影片清單
-├── SlideKeyboardCommandBridge.swift # 藍牙 / 外接鍵盤方向鍵控制
-├── LiveDisplayView.swift            # Live / AirPlay 輸出畫面
-├── BackgroundManager.swift          # 背景資料夾、素材匯入與狀態管理
-├── BackgroundPlayerView.swift       # 背景圖片與影片播放器
-├── SongEditorView.swift             # 歌詞與文字樣式編輯
-├── StageDisplayView.swift           # 接收端提詞顯示
-├── WebTeleprompterServer.swift      # Web 提詞機 HTTP server
-├── LyricManager.swift               # 歌曲、今日流程、簡報與專案包管理
-├── MultipeerManager.swift           # iPad 廣播同步
-├── ExternalDisplayManager.swift     # AirPlay / HDMI 外接螢幕管理
-└── Models.swift                     # Song、背景、簡報、專案包等資料模型
+├── App/                   # App 入口與主畫面組合
+├── Features/
+│   ├── Songs/             # 歌曲清單、資料夾、編輯與儲存
+│   ├── Setlist/           # 今日流程項目與排序
+│   ├── Slides/            # 簡報清單、控制台、匯入與鍵盤操作
+│   ├── Backgrounds/        # 背景素材、播放與轉場
+│   ├── Projection/         # 歌詞段落、預覽、版面與投影狀態
+│   └── Projects/           # 專案檔案管理畫面
+├── Displays/              # 外接螢幕管理、Live 與舞台畫面
+├── Services/
+│   ├── LiveOutput/        # 即時輸出、Multipeer 與 Web 提詞機
+│   └── ProjectPackageService.swift
+└── Models/                # 歌曲、背景、簡報與專案包等資料模型
 ```
+
+主要命名慣例如下。
+
+- `View`、`Panel` 顯示畫面或功能區塊。
+- `Store` 管理資料、狀態及相關儲存。
+- `Manager` 協調功能與共用操作。
+- `Service` 處理專案匯入匯出或即時輸出等工作。
+
+`ContentView` 組合 iPhone 與 iPad 控制台，`LyricManager` 協調歌曲、今日流程、簡報及投影狀態。背景由 `BackgroundManager` 管理。
 
 ## 版本與回復
 
@@ -223,7 +232,9 @@ git push --force-with-lease origin codex/穩定性
 建議在每次提交前至少執行：
 
 ```bash
-xcrun swiftc -parse Worshipprojection/*.swift
+find Worshipprojection -name '*.swift' -exec xcrun swiftc -parse {} +
 plutil -lint Worshipprojection/Info.plist
 git diff --check
 ```
+
+語法檢查不涵蓋完整型別與目標設定。需要確認 iPadOS 編譯時，可在 Xcode 選擇 iPad 模擬器後執行 Build。
