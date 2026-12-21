@@ -3,6 +3,12 @@ import PhotosUI
 import UIKit
 import AVFoundation
 
+private struct SongListRowItem: Identifiable {
+    let id: UUID
+    let sourceSongID: UUID
+    let song: Song
+}
+
 struct ContentView: View {
     @EnvironmentObject var manager: LyricManager
     @EnvironmentObject var backgroundManager: BackgroundManager
@@ -13,6 +19,10 @@ struct ContentView: View {
     
     @State private var showingSongEditor = false
     @State private var editingTarget: Song? = nil
+    @State private var editingTargetIsSetlist = false
+    @State private var editingTargetSourceSongID: UUID?
+    @State private var showingClearSetlistConfirmation = false
+    @State private var selectedPhotosItem: PhotosPickerItem? = nil
     @State private var showingExporter = false
     @State private var showingImporter = false
     @State private var showingFileManagement = false
@@ -42,9 +52,21 @@ struct ContentView: View {
         }
         .sheet(isPresented: Binding(
             get: { showingSongEditor || editingTarget != nil },
-            set: { if !$0 { showingSongEditor = false; editingTarget = nil } }
+            set: {
+                if !$0 {
+                    showingSongEditor = false
+                    editingTarget = nil
+                    editingTargetIsSetlist = false
+                    editingTargetSourceSongID = nil
+                }
+            }
         )) {
-            SongEditorView(manager: manager, editingSong: editingTarget)
+            SongEditorView(
+                manager: manager,
+                editingSong: editingTarget,
+                editingFromSetlist: editingTargetIsSetlist,
+                sourceSongID: editingTargetSourceSongID
+            )
         }
         .sheet(isPresented: $showingFileManagement) {
             NavigationStack {
@@ -269,7 +291,6 @@ extension ContentView {
     
     private func sidebarIconButton(title: String, icon: String, type: LyricManager.SidebarCategory) -> some View {
         Button {
-            manager.synchronizeSongsBetweenLists()
             manager.currentCategory = type
         } label: {
             VStack(spacing: 8) {
@@ -299,6 +320,11 @@ extension ContentView {
                 Text(manager.currentCategory == .all ? "所有歌曲" : "今日流程")
                     .font(.headline)
                 Spacer()
+                if manager.currentCategory == .today && !manager.todaySetlistEntries.isEmpty {
+                    Button("清空") { showingClearSetlistConfirmation = true }
+                        .font(.subheadline)
+                        .foregroundColor(.red)
+                }
                 if isSelectingSongs {
                     Button(selectedSongIDs.count == currentSongList.count ? "取消全選" : "全選") {
                         toggleSelectAllSongs()
@@ -326,26 +352,29 @@ extension ContentView {
                     .buttonStyle(.bordered)
                     .disabled(selectedSongIDs.isEmpty)
 
-                    Button {
-                        moveSelectedSongs()
-                    } label: {
-                        Label(manager.currentCategory == .all ? "加入今日流程" : "移回所有歌曲", systemImage: manager.currentCategory == .all ? "star.fill" : "music.note.list")
-                            .frame(maxWidth: .infinity)
+                    if manager.currentCategory == .all {
+                        Button {
+                            moveSelectedSongs()
+                        } label: {
+                            Label("加入今日流程", systemImage: "star.fill")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(selectedSongIDs.isEmpty)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(selectedSongIDs.isEmpty)
                 }
                 .padding(.horizontal)
             }
             
             List {
-                ForEach(currentSongList) { song in
-                    let displaySong = manager.canonicalSong(for: song)
+                ForEach(currentSongList) { row in
+                    let song = row.song
+                    let displaySong = song
                     HStack {
                         if isSelectingSongs {
-                            Image(systemName: selectedSongIDs.contains(song.id) ? "checkmark.circle.fill" : "circle")
+                            Image(systemName: selectedSongIDs.contains(row.id) ? "checkmark.circle.fill" : "circle")
                                 .font(.title3)
-                                .foregroundColor(selectedSongIDs.contains(song.id) ? .blue : .secondary)
+                                .foregroundColor(selectedSongIDs.contains(row.id) ? .blue : .secondary)
                         }
 
                         VStack(alignment: .leading, spacing: 5) {
@@ -360,23 +389,25 @@ extension ContentView {
                     .contentShape(Rectangle())
                     .onTapGesture {
                         if isSelectingSongs {
-                            toggleSongSelection(song.id)
+                            toggleSongSelection(row.id)
                         } else {
                             manager.selectedSong = displaySong
                         }
                     }
-                    .onDrag { NSItemProvider(object: song.id.uuidString as NSString) }
+                    .onDrag { NSItemProvider(object: row.sourceSongID.uuidString as NSString) }
                     .contextMenu {
-                        Button { editingTarget = displaySong } label: { Label("編輯歌曲", systemImage: "pencil") }
+                        Button {
+                            editingTarget = displaySong
+                            editingTargetIsSetlist = manager.currentCategory == .today
+                            editingTargetSourceSongID = row.sourceSongID
+                        } label: { Label("編輯歌曲", systemImage: "pencil") }
                         if manager.currentCategory == .today {
                             Button(role: .destructive) {
-                                if let idx = manager.todaySetlist.firstIndex(where: { $0.id == song.id }) {
-                                    manager.todaySetlist.remove(at: idx)
-                                }
+                                manager.removeSetlistEntries(withIDs: [row.id])
                             } label: { Label("從今日流程移除", systemImage: "minus.circle") }
                         } else {
                             Button(role: .destructive) {
-                                if let idx = manager.allSongs.firstIndex(where: { $0.id == song.id }) {
+                                if let idx = manager.allSongs.firstIndex(where: { $0.id == row.sourceSongID }) {
                                     manager.allSongs.remove(at: idx)
                                 }
                             } label: { Label("刪除歌曲", systemImage: "trash") }
@@ -385,7 +416,7 @@ extension ContentView {
                 }
                 .onDelete { offsets in
                     if manager.currentCategory == .today {
-                        manager.todaySetlist.remove(atOffsets: offsets)
+                        manager.removeFromSetlist(at: offsets)
                     } else {
                         manager.allSongs.remove(atOffsets: offsets)
                     }
@@ -396,6 +427,12 @@ extension ContentView {
         .onChange(of: manager.currentCategory) { _, _ in
             selectedSongIDs.removeAll()
             isSelectingSongs = false
+        }
+        .confirmationDialog("清空今日流程？", isPresented: $showingClearSetlistConfirmation, titleVisibility: .visible) {
+            Button("清空今日流程", role: .destructive) { manager.clearTodaySetlist() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只會移除流程項目，不會刪除歌曲庫中的歌曲。")
         }
     }
     
@@ -454,7 +491,7 @@ extension ContentView {
 
             Section("目前內容") {
                 LabeledContent("歌曲", value: "\(manager.allSongs.count) 首")
-                LabeledContent("今日流程", value: "\(manager.todaySetlist.count) 首")
+                LabeledContent("今日流程", value: "\(manager.todaySetlistEntries.count) 首")
                 LabeledContent("背景素材", value: "\(backgroundManager.totalBackgroundCount) 個（不打包）")
                 LabeledContent("投放模式", value: manager.projectionMode.title)
             }
@@ -805,8 +842,11 @@ extension ContentView {
         switchMode(.slides)
     }
 
-    private var currentSongList: [Song] {
-        manager.currentCategory == .all ? manager.allSongs : manager.todaySetlist
+    private var currentSongList: [SongListRowItem] {
+        if manager.currentCategory == .all {
+            return manager.allSongs.map { SongListRowItem(id: $0.id, sourceSongID: $0.id, song: $0) }
+        }
+        return manager.todaySetlistEntries.map { SongListRowItem(id: $0.id, sourceSongID: $0.sourceSongID, song: $0.song) }
     }
 
     private func toggleSongSelection(_ id: UUID) {
@@ -829,26 +869,20 @@ extension ContentView {
         guard !selectedSongIDs.isEmpty else { return }
         if manager.currentCategory == .all {
             manager.allSongs.removeAll { selectedSongIDs.contains($0.id) }
-            manager.todaySetlist.removeAll { selectedSongIDs.contains($0.id) }
             if let selected = manager.selectedSong, selectedSongIDs.contains(selected.id) {
                 manager.selectedSong = nil
             }
         } else {
-            manager.todaySetlist.removeAll { selectedSongIDs.contains($0.id) }
+            manager.removeSetlistEntries(withIDs: selectedSongIDs)
         }
         selectedSongIDs.removeAll()
     }
 
     private func moveSelectedSongs() {
         guard !selectedSongIDs.isEmpty else { return }
-        if manager.currentCategory == .all {
-            let selectedSongs = manager.allSongs.filter { selectedSongIDs.contains($0.id) }
-            selectedSongs.forEach { manager.addToSetlist($0) }
-            manager.currentCategory = .today
-        } else {
-            manager.todaySetlist.removeAll { selectedSongIDs.contains($0.id) }
-            manager.currentCategory = .all
-        }
+        let selectedSongs = manager.allSongs.filter { selectedSongIDs.contains($0.id) }
+        selectedSongs.forEach { manager.addToSetlist($0) }
+        manager.currentCategory = .today
         selectedSongIDs.removeAll()
         isSelectingSongs = false
     }

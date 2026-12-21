@@ -9,10 +9,16 @@ class LyricManager: ObservableObject {
     private var isReceivingFromNetwork = false
     @Published var appRole: AppRole?
     @Published var projectionMode: ProjectionMode = .lyricsWithBackground
-
-    // --- 1. 資料庫：歌詞與投影片 ---
-    @Published var allSongs: [Song] = [] {
-        didSet { saveSongs() }
+    let songLibraryStore = SongLibraryStore()
+    let setlistStore = SetlistStore()
+    private lazy var projectPackageService = ProjectPackageService(songStore: songLibraryStore, setlistStore: setlistStore)
+    var allSongs: [Song] {
+        get { songLibraryStore.songs }
+        set { songLibraryStore.songs = newValue }
+    }
+    var todaySetlistEntries: [SetlistEntry] {
+        get { setlistStore.entries }
+        set { setlistStore.entries = newValue }
     }
     @Published var slideFolders: [SlideFolder] = [] {
         didSet { saveSlides() }
@@ -22,14 +28,8 @@ class LyricManager: ObservableObject {
     @Published var isSlideBlackout = false
     
     // ⭐️ 新增：今日流程與分類狀態
-    @Published var todaySetlist: [Song] = [] {
-        didSet { saveSetlist() }
-    }
-    
     enum SidebarCategory { case all, today }
-    @Published var currentCategory: SidebarCategory = .today { // 預設看今日流程
-        didSet { synchronizeSongsBetweenLists() }
-    }
+    @Published var currentCategory: SidebarCategory = .today
     @Published var selectedSong: Song? // 單純紀錄選中的歌供 UI 預備，不觸發 Live 畫面
     
     @Published var activeStyle: TextSettings = TextSettings() {
@@ -74,10 +74,14 @@ class LyricManager: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
-        loadSongs()
         loadSlides()
-        loadSetlist() // 載入今日流程
         // 在 LyricManager 的 init() 裡面：
+        songLibraryStore.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
+        setlistStore.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
         multipeerManager.onReceivedData = { [weak self] data in
             self?.receive(data)
         }
@@ -138,14 +142,19 @@ class LyricManager: ObservableObject {
     }
     // MARK: - ⭐️ 今日流程管理邏輯
     func addToSetlist(_ song: Song) {
-        synchronizeSongsBetweenLists()
-        if !todaySetlist.contains(where: { $0.id == song.id }) {
-            todaySetlist.append(canonicalSong(for: song))
-        }
+        todaySetlistEntries.append(SetlistEntry(song: canonicalSong(for: song)))
     }
     
     func removeFromSetlist(at offsets: IndexSet) {
-        todaySetlist.remove(atOffsets: offsets)
+        todaySetlistEntries.remove(atOffsets: offsets)
+    }
+
+    func removeSetlistEntries(withIDs ids: Set<UUID>) {
+        todaySetlistEntries.removeAll { ids.contains($0.id) }
+    }
+
+    func clearTodaySetlist() {
+        todaySetlistEntries.removeAll()
     }
 
     // MARK: - 原有核心：歌曲管理
@@ -162,8 +171,17 @@ class LyricManager: ObservableObject {
         horizontalAlignment: TextHorizontalAlignment = .center,
         textColor: Color
     ) {
-        let comps = UIColor(textColor).cgColor.components ?? [1, 1, 1]
-        let colorData = ColorData(r: Double(comps[0]), g: Double(comps[1]), b: Double(comps[2]))
+        let uiColor = UIColor(textColor)
+        var red: CGFloat = 1
+        var green: CGFloat = 1
+        var blue: CGFloat = 1
+        var alpha: CGFloat = 1
+        if !uiColor.getRed(&red, green: &green, blue: &blue, alpha: &alpha) {
+            red = 1
+            green = 1
+            blue = 1
+        }
+        let colorData = ColorData(r: Double(red), g: Double(green), b: Double(blue))
         
         var newSong = Song(title: title, rawText: text)
         newSong.style.fontSize = fontSize
@@ -186,12 +204,10 @@ class LyricManager: ObservableObject {
 
         if let allIndex = allSongs.firstIndex(where: { $0.id == updated.id }) {
             allSongs[allIndex] = updated
-        } else {
-            allSongs.append(updated)
         }
 
-        if let setlistIndex = todaySetlist.firstIndex(where: { $0.id == updated.id }) {
-            todaySetlist[setlistIndex] = updated
+        for index in todaySetlistEntries.indices where todaySetlistEntries[index].sourceSongID == updated.id {
+            todaySetlistEntries[index].song = updated
         }
 
         if selectedSong?.id == updated.id {
@@ -199,23 +215,18 @@ class LyricManager: ObservableObject {
         }
     }
 
-    func synchronizeSongsBetweenLists() {
-        guard !allSongs.isEmpty || !todaySetlist.isEmpty else { return }
-
-        var canonicalById = Dictionary(uniqueKeysWithValues: allSongs.map { ($0.id, $0) })
-
-        for song in todaySetlist where canonicalById[song.id] == nil {
-            canonicalById[song.id] = song
-            allSongs.append(song)
+    func updateSetlistSong(_ song: Song, sourceSongID: UUID) {
+        var updated = song
+        updated.parseSegments()
+        for index in todaySetlistEntries.indices where todaySetlistEntries[index].sourceSongID == sourceSongID {
+            todaySetlistEntries[index].song = updated
         }
-
-        todaySetlist = todaySetlist.map { song in
-            canonicalById[song.id] ?? song
+        if let allIndex = allSongs.firstIndex(where: { $0.id == sourceSongID }) {
+            var libraryCopy = updated
+            libraryCopy.id = sourceSongID
+            allSongs[allIndex] = libraryCopy
         }
-
-        if let selected = selectedSong, let canonical = canonicalById[selected.id] {
-            selectedSong = canonical
-        }
+        if selectedSong?.id == updated.id { selectedSong = updated }
     }
 
     func canonicalSong(for song: Song) -> Song {
@@ -456,128 +467,18 @@ class LyricManager: ObservableObject {
     }
 
     func exportPackage(format: ProjectExportFormat = .json) -> WorshipProjectDocument {
-        synchronizeSongsBetweenLists()
-        let songsForExport = uniqueSongsPreservingOrder(allSongs)
-        let exportedSongIDs = Set(songsForExport.map(\.id))
-        let setlistForExport = uniqueSongsPreservingOrder(todaySetlist.map { canonicalSong(for: $0) })
-            .filter { exportedSongIDs.contains($0.id) }
-
-        let package = WorshipProjectPackage(
-            exportedAt: Date(),
-            songs: songsForExport,
-            todaySetlist: [],
-            todaySetlistIDs: setlistForExport.map(\.id)
-        )
-        return WorshipProjectDocument(package: package, format: format)
+        projectPackageService.export(format: format)
     }
 
     func importPackage(_ package: WorshipProjectPackage) throws {
-        var importedByOriginalId: [UUID: Song] = [:]
-
-        for song in package.songs {
-            if let existing = existingSongMatching(song) {
-                importedByOriginalId[song.id] = existing
-                continue
-            }
-
-            let imported = uniqueImportedSong(from: song)
-            allSongs.append(imported)
-            importedByOriginalId[song.id] = imported
-        }
-
-        let setlistSongs: [Song]
-        if let setlistIDs = package.todaySetlistIDs {
-            setlistSongs = setlistIDs.compactMap { id in
-                importedByOriginalId[id] ?? allSongs.first(where: { $0.id == id })
-            }
-        } else {
-            setlistSongs = package.todaySetlist
-        }
-
-        for song in setlistSongs {
-            let imported: Song
-            if let alreadyImported = importedByOriginalId[song.id] {
-                imported = alreadyImported
-            } else if let existing = existingSongMatching(song) {
-                imported = existing
-                importedByOriginalId[song.id] = existing
-            } else {
-                imported = uniqueImportedSong(from: song)
-                allSongs.append(imported)
-                importedByOriginalId[song.id] = imported
-            }
-
-            if !todaySetlist.contains(where: { $0.id == imported.id }) {
-                todaySetlist.append(imported)
-            }
-        }
-
-        if selectedSong == nil {
-            selectedSong = importedByOriginalId.values.first ?? todaySetlist.first ?? allSongs.first
-        }
+        if selectedSong == nil { selectedSong = projectPackageService.importPackage(package) }
+        else { _ = projectPackageService.importPackage(package) }
     }
 
     func importProjectData(_ data: Data, suggestedFilename: String? = nil) throws {
-        let lowercasedName = suggestedFilename?.lowercased() ?? ""
-        let package: WorshipProjectPackage
-
-        if lowercasedName.hasSuffix(".txt"),
-           let text = String(data: data, encoding: .utf8) {
-            package = WorshipProjectPackage.textPackage(from: text)
-        } else if let decoded = try? JSONDecoder().decode(WorshipProjectPackage.self, from: data) {
-            package = decoded
-        } else if let text = String(data: data, encoding: .utf8) {
-            package = WorshipProjectPackage.textPackage(from: text)
-        } else {
-            throw CocoaError(.fileReadCorruptFile)
-        }
-
-        try importPackage(package)
+        let importedSong = try projectPackageService.importData(data, suggestedFilename: suggestedFilename)
+        if selectedSong == nil { selectedSong = importedSong }
     }
-
-    private func uniqueImportedSong(from song: Song) -> Song {
-        var imported = song
-        if allSongs.contains(where: { $0.id == imported.id || $0.title == imported.title }) ||
-            todaySetlist.contains(where: { $0.id == imported.id }) {
-            imported.id = UUID()
-        }
-        imported.parseSegments()
-        return imported
-    }
-
-    private func existingSongMatching(_ song: Song) -> Song? {
-        allSongs.first { existing in
-            existing.id == song.id || songContentKey(existing) == songContentKey(song)
-        }
-    }
-
-    private func uniqueSongsPreservingOrder(_ songs: [Song]) -> [Song] {
-        var seenIDs = Set<UUID>()
-        var seenContentKeys = Set<String>()
-        var uniqueSongs: [Song] = []
-
-        for song in songs {
-            let contentKey = songContentKey(song)
-            guard !seenIDs.contains(song.id), !seenContentKeys.contains(contentKey) else { continue }
-            seenIDs.insert(song.id)
-            seenContentKeys.insert(contentKey)
-            uniqueSongs.append(song)
-        }
-
-        return uniqueSongs
-    }
-
-    private func songContentKey(_ song: Song) -> String {
-        let title = song.title
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-        let rawText = song.rawText
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return "\(title)\u{1F}\(rawText)"
-    }
-
     func startWebTeleprompter() {
         webServer.start(initialState: LiveSyncState(lyric: activeLyricContent, style: activeStyle))
     }
@@ -587,33 +488,6 @@ class LyricManager: ObservableObject {
     }
 
     // MARK: - 永久化存取
-    private func saveSongs() {
-        do {
-            let data = try JSONEncoder().encode(allSongs)
-            try data.write(to: songsURL)
-        } catch { print("❌ 歌詞存檔失敗: \(error)") }
-    }
-
-    private func loadSongs() {
-        guard let data = try? Data(contentsOf: songsURL) else { return }
-        if let decoded = try? JSONDecoder().decode([Song].self, from: data) {
-            allSongs = decoded
-        }
-    }
-
-    // ⭐️ 新增儲存/讀取今日流程
-    private func saveSetlist() {
-        if let data = try? JSONEncoder().encode(todaySetlist) {
-            try? data.write(to: setlistURL)
-        }
-    }
-
-    private func loadSetlist() {
-        guard let data = try? Data(contentsOf: setlistURL),
-              let decoded = try? JSONDecoder().decode([Song].self, from: data) else { return }
-        todaySetlist = decoded
-    }
-
     private func saveSlides() {
         do {
             let data = try JSONEncoder().encode(slideFolders)
