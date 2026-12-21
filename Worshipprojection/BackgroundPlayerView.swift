@@ -4,10 +4,10 @@ import UIKit
 internal import Combine
 
 struct BackgroundPlayerView: View {
-    let item: BackgroundItem?
-    
-    // 使用 StateObject 確保播放器在 View 更新時依然存活
-    @StateObject private var playerManager = BackgroundPlayerManager()
+    let item: BackgroundItem
+    let displayID: BackgroundDisplayID
+    let playbackCoordinator: BackgroundPlaybackCoordinator
+    @State private var player: AVQueuePlayer?
 
     var body: some View {
         GeometryReader { geo in
@@ -15,22 +15,18 @@ struct BackgroundPlayerView: View {
                 // 底色：防止切換瞬間出現白色閃爍
                 Color.black.ignoresSafeArea()
                 
-                if let bgItem = item {
-                    if bgItem.isVideo {
+                if item.isVideo {
                         // 💡 關鍵修正：使用自定義的純淨播放器，取代會導致 AirPlay 閃退的 VideoPlayer
-                        CustomVideoPlayerView(player: playerManager.player)
+                        CustomVideoPlayerView(player: player)
                             .aspectRatio(contentMode: .fill)
                             .frame(width: geo.size.width, height: geo.size.height)
                             .clipped()
                             .onAppear {
-                                playerManager.setupPlayer(url: bgItem.fileURL)
+                                player = playbackCoordinator.attach(item, display: displayID)
                             }
-                            .onChange(of: bgItem) { _, newItem in
-                                playerManager.setupPlayer(url: newItem.fileURL)
-                            }
-                    } else {
+                } else {
                         // 圖片顯示層
-                        if let data = try? Data(contentsOf: bgItem.fileURL),
+                        if let data = try? Data(contentsOf: item.fileURL),
                            let uiImage = UIImage(data: data) {
                             Image(uiImage: uiImage)
                                 .resizable()
@@ -42,9 +38,15 @@ struct BackgroundPlayerView: View {
                             Text("圖片載入失敗")
                                 .foregroundColor(.gray)
                         }
-                    }
                 }
             }
+        }
+        .onChange(of: item) { oldItem, newItem in
+            playbackCoordinator.detach(oldItem, display: displayID)
+            player = playbackCoordinator.attach(newItem, display: displayID)
+        }
+        .onDisappear {
+            playbackCoordinator.detach(item, display: displayID)
         }
     }
 }
@@ -73,36 +75,5 @@ class PlayerUIView: UIView {
     }
     var playerLayer: AVPlayerLayer {
         layer as! AVPlayerLayer
-    }
-}
-
-// MARK: - 播放管理器 (確保影片穩定性與循環播放)
-class BackgroundPlayerManager: ObservableObject {
-    @Published var player: AVQueuePlayer?
-    private var playerLooper: AVPlayerLooper?
-
-    func setupPlayer(url: URL) {
-        // 檢查是否已經在播放同一個 URL，避免重複初始化
-        if let currentItem = player?.items().first,
-           (currentItem.asset as? AVURLAsset)?.url == url {
-            player?.play()
-            return
-        }
-
-        // 清理舊的播放器
-        player?.pause()
-        playerLooper = nil
-
-        // 建立循環播放器
-        let playerItem = AVPlayerItem(url: url)
-        let newQueuePlayer = AVQueuePlayer(playerItem: playerItem)
-        newQueuePlayer.isMuted = true // 背景通常不需要聲音
-        newQueuePlayer.actionAtItemEnd = .none
-        
-        // 使用 AVPlayerLooper 實現無縫循環
-        playerLooper = AVPlayerLooper(player: newQueuePlayer, templateItem: playerItem)
-        
-        self.player = newQueuePlayer
-        newQueuePlayer.play()
     }
 }

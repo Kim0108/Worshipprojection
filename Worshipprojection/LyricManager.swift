@@ -13,6 +13,8 @@ class LyricManager: ObservableObject {
     let slideLibraryStore = SlideLibraryStore()
     let projectionStateStore = ProjectionStateStore()
     let liveOutputService = LiveOutputService()
+    let backgroundPlaybackCoordinator = BackgroundPlaybackCoordinator()
+    let backgroundTransitionStore = BackgroundTransitionStore()
     let resourceMonitor = DeviceResourceMonitor()
     private lazy var projectPackageService = ProjectPackageService(songStore: songLibraryStore, setlistStore: setlistStore)
     var projectionMode: ProjectionMode {
@@ -92,6 +94,9 @@ class LyricManager: ObservableObject {
         // 在 LyricManager 的 init() 裡面：
         projectionStateStore.onStateChanged = { [weak self] state in
             self?.liveOutputService.publish(state)
+        }
+        projectionStateStore.onBackgroundChanged = { [weak self] oldItem, newItem in
+            self?.backgroundTransitionStore.transition(from: oldItem, to: newItem)
         }
         liveOutputService.onReceivedState = { [weak self] state in
             self?.projectionStateStore.applyRemote(state)

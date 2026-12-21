@@ -3,16 +3,13 @@ import UIKit
 
 struct LiveDisplayView: View {
     @ObservedObject var manager: LyricManager
-    @State private var layerABackground: BackgroundItem?
-    @State private var layerBBackground: BackgroundItem?
-    @State private var layerAOpacity = 0.0
-    @State private var layerBOpacity = 0.0
-    @State private var activeLayer: BackgroundLayer = .a
-    @State private var transitionToken = 0
+    let displayID: BackgroundDisplayID
+    @ObservedObject private var backgroundTransition: BackgroundTransitionStore
 
-    private enum BackgroundLayer {
-        case a
-        case b
+    init(manager: LyricManager, displayID: BackgroundDisplayID) {
+        self.manager = manager
+        self.displayID = displayID
+        _backgroundTransition = ObservedObject(wrappedValue: manager.backgroundTransitionStore)
     }
     
     var body: some View {
@@ -27,17 +24,6 @@ struct LiveDisplayView: View {
             }
         }
         .clipped() // 確保內容不會溢出邊框
-        .onAppear {
-            layerABackground = manager.selectedBackground
-            layerAOpacity = manager.selectedBackground == nil ? 0.0 : 1.0
-            layerBBackground = nil
-            layerBOpacity = 0.0
-            activeLayer = .a
-            transitionToken = 0
-        }
-        .onChange(of: manager.selectedBackground) { _, newBackground in
-            crossfade(to: newBackground)
-        }
     }
 
     @ViewBuilder
@@ -56,15 +42,15 @@ struct LiveDisplayView: View {
         ZStack {
             Color.clear
             
-            if let layerABackground {
-                BackgroundPlayerView(item: layerABackground)
-                    .opacity(layerAOpacity)
+            if let outgoing = backgroundTransition.outgoing {
+                BackgroundPlayerView(item: outgoing, displayID: displayID, playbackCoordinator: manager.backgroundPlaybackCoordinator)
+                    .opacity(1 - backgroundTransition.progress)
                     .zIndex(0)
             }
 
-            if let layerBBackground {
-                BackgroundPlayerView(item: layerBBackground)
-                    .opacity(layerBOpacity)
+            if let incoming = backgroundTransition.incoming {
+                BackgroundPlayerView(item: incoming, displayID: displayID, playbackCoordinator: manager.backgroundPlaybackCoordinator)
+                    .opacity(backgroundTransition.progress)
                     .zIndex(1)
             }
             
@@ -94,44 +80,4 @@ struct LiveDisplayView: View {
         }
     }
 
-    private func crossfade(to newBackground: BackgroundItem?) {
-        let currentBackground = activeLayer == .a ? layerABackground : layerBBackground
-        guard currentBackground?.id != newBackground?.id else { return }
-
-        transitionToken += 1
-        let currentToken = transitionToken
-        let targetLayer: BackgroundLayer = activeLayer == .a ? .b : .a
-
-        switch targetLayer {
-        case .a:
-            layerABackground = newBackground
-            layerAOpacity = 0.0
-        case .b:
-            layerBBackground = newBackground
-            layerBOpacity = 0.0
-        }
-
-        withAnimation(.easeInOut(duration: 0.9)) {
-            switch targetLayer {
-            case .a:
-                layerAOpacity = newBackground == nil ? 0.0 : 1.0
-                layerBOpacity = 0.0
-            case .b:
-                layerBOpacity = newBackground == nil ? 0.0 : 1.0
-                layerAOpacity = 0.0
-            }
-        }
-
-        activeLayer = targetLayer
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.95) {
-            guard currentToken == transitionToken else { return }
-            switch targetLayer {
-            case .a:
-                layerBBackground = nil
-            case .b:
-                layerABackground = nil
-            }
-        }
-    }
 }
