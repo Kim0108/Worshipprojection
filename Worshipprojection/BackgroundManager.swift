@@ -4,6 +4,8 @@ import UIKit
 internal import Combine
 
 class BackgroundManager: ObservableObject {
+    let backgroundPlaybackCoordinator = BackgroundPlaybackCoordinator()
+    let backgroundTransitionStore = BackgroundTransitionStore()
     @Published var backgroundFolders: [BackgroundFolder] = [] {
         didSet { saveBackgrounds() }
     }
@@ -16,6 +18,9 @@ class BackgroundManager: ObservableObject {
     @Published var backgroundReplayToken = 0
     @Published var selectedBackground: BackgroundItem? {
         didSet {
+            if oldValue?.id != selectedBackground?.id {
+                backgroundTransitionStore.transition(from: oldValue, to: selectedBackground)
+            }
             if selectedBackground == nil {
                 previousBackground = nil
             } else if let old = oldValue, old.id != selectedBackground?.id {
@@ -25,7 +30,8 @@ class BackgroundManager: ObservableObject {
     }
 
     func replaySelectedBackground() {
-        guard selectedBackground?.isVideo == true else { return }
+        guard let selectedBackground, selectedBackground.isVideo else { return }
+        backgroundPlaybackCoordinator.restart(selectedBackground)
         backgroundReplayToken += 1
     }
 

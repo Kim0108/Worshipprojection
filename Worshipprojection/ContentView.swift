@@ -1205,7 +1205,7 @@ struct ScaledPreviewView: View {
     var body: some View {
         GeometryReader { geo in
             let scale = geo.size.width / standardWidth
-            LiveDisplayView(manager: manager, backgroundManager: backgroundManager)
+            LiveDisplayView(manager: manager, backgroundManager: backgroundManager, displayID: .preview)
                 .frame(width: standardWidth, height: standardHeight)
                 .clipped()
                 .scaleEffect(scale, anchor: .topLeading)
