@@ -6,9 +6,13 @@ import PDFKit
 internal import UniformTypeIdentifiers
 
 class LyricManager: ObservableObject {
-    private var isReceivingFromNetwork = false
     @Published var appRole: AppRole?
-    @Published var projectionMode: ProjectionMode = .lyricsWithBackground
+    let projectionStateStore = ProjectionStateStore()
+    let liveOutputService = LiveOutputService()
+    var projectionMode: ProjectionMode {
+        get { projectionStateStore.projectionMode }
+        set { projectionStateStore.projectionMode = newValue }
+    }
     let songLibraryStore = SongLibraryStore()
     let setlistStore = SetlistStore()
     private lazy var projectPackageService = ProjectPackageService(songStore: songLibraryStore, setlistStore: setlistStore)
@@ -34,33 +38,26 @@ class LyricManager: ObservableObject {
         set { slideLibraryStore.activeFolderID = newValue }
     }
     
-    @Published var isSlideBlackout = false
+    var isSlideBlackout: Bool {
+        get { projectionStateStore.isSlideBlackout }
+        set { projectionStateStore.isSlideBlackout = newValue }
+    }
     
     // ⭐️ 新增：今日流程與分類狀態
     enum SidebarCategory { case all, today }
     @Published var currentCategory: SidebarCategory = .today
     @Published var selectedSong: Song? // 單純紀錄選中的歌供 UI 預備，不觸發 Live 畫面
     
-    @Published var activeStyle: TextSettings = TextSettings() {
-        didSet {
-            if !isReceivingFromNetwork {
-                sendActiveState()
-            }
-        }
-    } // 正在投影的樣式
-    // ⭐️ 1. 新增：建立同步管理器
-    @Published var multipeerManager = MultipeerManager()
-    @Published var webServer = WebTeleprompterServer()
-//    @Published var activeLyricContent: String = "" // 目前投影在銀幕上的文字內容
-    // ⭐️ 2. 修改：當文字改變時，自動發送給台上的設備
-    @Published var activeLyricContent: String = "" {
-        didSet {
-                // 傳送限制：只有在「不是」從網路接收資料時（代表是自己手動點擊歌詞），才廣播給對方
-                if !isReceivingFromNetwork {
-                    sendActiveState()
-                }
-            }
+    var activeStyle: TextSettings {
+        get { projectionStateStore.activeStyle }
+        set { projectionStateStore.activeStyle = newValue }
     }
+    var activeLyricContent: String {
+        get { projectionStateStore.activeLyricContent }
+        set { projectionStateStore.activeLyricContent = newValue }
+    }
+    var multipeerManager: MultipeerManager { liveOutputService.multipeerManager }
+    var webServer: WebTeleprompterServer { liveOutputService.webServer }
     // --- 3. 儲存路徑 ---
     private var songsURL: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("songs_v2.json")
@@ -93,64 +90,38 @@ class LyricManager: ObservableObject {
         setlistStore.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
             .store(in: &cancellables)
-        multipeerManager.onReceivedData = { [weak self] data in
-            self?.receive(data)
+        projectionStateStore.onStateChanged = { [weak self] state in
+            self?.liveOutputService.publish(state)
         }
-// 轉發機制：
-        multipeerManager.objectWillChange
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.objectWillChange.send() // 當內層變動，觸發外層刷新
-                }
-            }
+        liveOutputService.onReceivedState = { [weak self] state in
+            self?.projectionStateStore.applyRemote(state)
+        }
+        liveOutputService.onReceivedLegacyText = { [weak self] text in
+            guard let self else { return }
+            self.projectionStateStore.applyRemote(LiveSyncState(lyric: text, style: self.activeStyle))
+        }
+        projectionStateStore.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
             .store(in: &cancellables)
-
-        webServer.objectWillChange
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.objectWillChange.send()
-                }
-            }
+        liveOutputService.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
             .store(in: &cancellables)
     }
 
     func setRole(_ role: AppRole) {
         appRole = role
-        switch role {
-        case .broadcaster:
-            multipeerManager.startConnection(role: .broadcaster)
-        case .teleprompter:
-            multipeerManager.startConnection(role: .receiver)
-        }
+        liveOutputService.setRole(role)
     }
 
     func leaveCurrentRole() {
         appRole = nil
-        multipeerManager.stopAll()
+        liveOutputService.leaveRole()
     }
 
-    private func sendActiveState() {
-        let state = LiveSyncState(lyric: activeLyricContent, style: activeStyle)
-        webServer.publish(state)
-
-        guard appRole == .broadcaster || multipeerManager.connectionRole == .broadcaster else { return }
-        multipeerManager.send(state: state)
+    func setBroadcasting(_ enabled: Bool) {
+        liveOutputService.setBroadcasting(enabled)
     }
 
-    private func receive(_ data: Data) {
-        isReceivingFromNetwork = true
-        defer { isReceivingFromNetwork = false }
-
-        if let state = try? JSONDecoder().decode(LiveSyncState.self, from: data) {
-            activeStyle = state.style
-            activeLyricContent = state.lyric
-            return
-        }
-
-        if let receivedText = String(data: data, encoding: .utf8) {
-            activeLyricContent = receivedText
-        }
-    }
     // MARK: - ⭐️ 今日流程管理邏輯
     func addToSetlist(_ song: Song) {
         todaySetlistEntries.append(SetlistEntry(song: canonicalSong(for: song)))
@@ -403,11 +374,11 @@ class LyricManager: ObservableObject {
         if selectedSong == nil { selectedSong = importedSong }
     }
     func startWebTeleprompter() {
-        webServer.start(initialState: LiveSyncState(lyric: activeLyricContent, style: activeStyle))
+        liveOutputService.startWebTeleprompter(with: LiveSyncState(lyric: activeLyricContent, style: activeStyle))
     }
 
     func stopWebTeleprompter() {
-        webServer.stop()
+        liveOutputService.stopWebTeleprompter()
     }
 
 }
