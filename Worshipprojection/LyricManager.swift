@@ -2,8 +2,6 @@ import SwiftUI
 import UIKit
 internal import Combine
 import PhotosUI
-import PDFKit
-internal import UniformTypeIdentifiers
 
 class LyricManager: ObservableObject {
     @Published var appRole: AppRole?
@@ -58,25 +56,6 @@ class LyricManager: ObservableObject {
     }
     var multipeerManager: MultipeerManager { liveOutputService.multipeerManager }
     var webServer: WebTeleprompterServer { liveOutputService.webServer }
-    // --- 3. 儲存路徑 ---
-    private var songsURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("songs_v2.json")
-    }
-    private var slidesURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("slides_v1.json")
-    }
-    private var slideFoldersURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("slide_folders_v1.json")
-    }
-    // ⭐️ 新增 Setlist 儲存路徑
-    private var setlistURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("setlist_v2.json")
-    }
-    // 儲存路徑
-    private var documentsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    }
-// 💡 在變數宣告區，加上這行（用來儲存訂閱狀態）
     private var cancellables = Set<AnyCancellable>()
 
     init() {
@@ -124,23 +103,23 @@ class LyricManager: ObservableObject {
 
     // MARK: - ⭐️ 今日流程管理邏輯
     func addToSetlist(_ song: Song) {
-        todaySetlistEntries.append(SetlistEntry(song: canonicalSong(for: song)))
+        setlistStore.append(canonicalSong(for: song))
     }
     
     func removeFromSetlist(at offsets: IndexSet) {
-        todaySetlistEntries.remove(atOffsets: offsets)
+        setlistStore.remove(at: offsets)
     }
 
     func removeSetlistEntries(withIDs ids: Set<UUID>) {
-        todaySetlistEntries.removeAll { ids.contains($0.id) }
+        setlistStore.remove(withIDs: ids)
     }
 
     func moveSetlistEntries(from source: IndexSet, to destination: Int) {
-        todaySetlistEntries.move(fromOffsets: source, toOffset: destination)
+        setlistStore.move(from: source, to: destination)
     }
 
     func clearTodaySetlist() {
-        todaySetlistEntries.removeAll()
+        setlistStore.clear()
     }
 
     // MARK: - 原有核心：歌曲管理
@@ -190,13 +169,8 @@ class LyricManager: ObservableObject {
         var updated = song
         updated.parseSegments()
 
-        if let allIndex = allSongs.firstIndex(where: { $0.id == updated.id }) {
-            allSongs[allIndex] = updated
-        }
-
-        for index in todaySetlistEntries.indices where todaySetlistEntries[index].sourceSongID == updated.id {
-            todaySetlistEntries[index].song = updated
-        }
+        songLibraryStore.updateExisting(updated, sourceID: updated.id)
+        setlistStore.updateSnapshots(sourceSongID: updated.id, with: updated)
 
         if selectedSong?.id == updated.id {
             selectedSong = updated
@@ -206,19 +180,13 @@ class LyricManager: ObservableObject {
     func updateSetlistSong(_ song: Song, sourceSongID: UUID) {
         var updated = song
         updated.parseSegments()
-        for index in todaySetlistEntries.indices where todaySetlistEntries[index].sourceSongID == sourceSongID {
-            todaySetlistEntries[index].song = updated
-        }
-        if let allIndex = allSongs.firstIndex(where: { $0.id == sourceSongID }) {
-            var libraryCopy = updated
-            libraryCopy.id = sourceSongID
-            allSongs[allIndex] = libraryCopy
-        }
+        setlistStore.updateSnapshots(sourceSongID: sourceSongID, with: updated)
+        songLibraryStore.updateExisting(updated, sourceID: sourceSongID)
         if selectedSong?.id == updated.id { selectedSong = updated }
     }
 
     func canonicalSong(for song: Song) -> Song {
-        allSongs.first(where: { $0.id == song.id }) ?? song
+        songLibraryStore.song(withID: song.id) ?? song
     }
     
     
@@ -231,21 +199,6 @@ class LyricManager: ObservableObject {
     var activeSlideFolder: SlideFolder? { slideLibraryStore.activeFolder }
     var slideLibrary: [SlideItem] { slideLibraryStore.activeSlides }
     var activeSlide: SlideItem? { isSlideBlackout ? nil : slideLibraryStore.activeSlide }
-
-    private var activeSlideFolderIndex: Int? {
-        if let id = activeSlideFolderID,
-           let index = slideFolders.firstIndex(where: { $0.id == id }) { return index }
-        return slideFolders.indices.first
-    }
-
-    private func ensureSlideFolder() -> Int {
-        if let index = activeSlideFolderIndex {
-            if activeSlideFolderID == nil { activeSlideFolderID = slideFolders[index].id }
-            return index
-        }
-        slideLibraryStore.createFolder(named: "預設簡報")
-        return 0
-    }
 
     func createSlideFolder(named name: String) {
         slideLibraryStore.createFolder(named: name)
@@ -263,10 +216,7 @@ class LyricManager: ObservableObject {
     }
 
     func renameSlideFolder(_ folder: SlideFolder, to name: String) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty,
-              let index = slideFolders.firstIndex(where: { $0.id == folder.id }) else { return }
-        slideFolders[index].name = trimmedName
+        slideLibraryStore.renameFolder(folder, to: name)
     }
 
     func importSlides(from items: [PhotosPickerItem]) async {
@@ -275,61 +225,9 @@ class LyricManager: ObservableObject {
     }
 
     func importPDFSlides(from url: URL) async throws {
-        let data = try Data(contentsOf: url)
-        guard let document = PDFDocument(data: data) else {
-            throw CocoaError(.fileReadCorruptFile)
+        if try await slideLibraryStore.importPDF(from: url) {
+            isSlideBlackout = false
         }
-
-        let baseName = url.deletingPathExtension().lastPathComponent
-        for pageIndex in 0..<document.pageCount {
-            guard let page = document.page(at: pageIndex),
-                  let jpegData = renderPDFPageAsJPEG(page) else { continue }
-
-            let id = UUID().uuidString
-            let fileName = "slide_pdf_\(id).jpg"
-            let destination = documentsDirectory.appendingPathComponent(fileName)
-            try jpegData.write(to: destination)
-
-            await MainActor.run {
-                let folderIndex = self.ensureSlideFolder()
-                let slide = SlideItem(
-                    fileName: fileName,
-                    displayName: "\(baseName) \(pageIndex + 1)"
-                )
-                self.slideFolders[folderIndex].slides.append(slide)
-                if self.slideFolders[folderIndex].slides.count == 1 {
-                    self.activeSlideIndex = 0
-                }
-                self.isSlideBlackout = false
-            }
-        }
-    }
-
-    private func renderPDFPageAsJPEG(_ page: PDFPage) -> Data? {
-        let pageBounds = page.bounds(for: .mediaBox)
-        guard pageBounds.width > 0, pageBounds.height > 0 else { return nil }
-
-        let maxPixelSide: CGFloat = 1920
-        let scale = min(maxPixelSide / max(pageBounds.width, pageBounds.height), 3.0)
-        let targetSize = CGSize(width: pageBounds.width * scale, height: pageBounds.height * scale)
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-
-        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
-        let image = renderer.image { context in
-            UIColor.white.setFill()
-            context.fill(CGRect(origin: .zero, size: targetSize))
-
-            let cgContext = context.cgContext
-            cgContext.saveGState()
-            cgContext.translateBy(x: 0, y: targetSize.height)
-            cgContext.scaleBy(x: scale, y: -scale)
-            cgContext.translateBy(x: -pageBounds.minX, y: -pageBounds.minY)
-            page.draw(with: .mediaBox, to: cgContext)
-            cgContext.restoreGState()
-        }
-
-        return image.jpegData(compressionQuality: 0.9)
     }
 
     func selectSlide(_ slide: SlideItem) {
@@ -352,11 +250,7 @@ class LyricManager: ObservableObject {
     }
 
     func renameSlide(_ slide: SlideItem, to name: String) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty,
-              let folderIndex = activeSlideFolderIndex,
-              let index = slideFolders[folderIndex].slides.firstIndex(where: { $0.id == slide.id }) else { return }
-        slideFolders[folderIndex].slides[index].displayName = trimmedName
+        slideLibraryStore.rename(slide, to: name)
     }
 
     func deleteSlides(at offsets: IndexSet) {

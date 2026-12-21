@@ -3,6 +3,7 @@ internal import Combine
 import SwiftUI
 import PhotosUI
 import UIKit
+import PDFKit
 
 /// Owns slide catalog metadata and migrates the original flat catalog on first load.
 final class SlideLibraryStore: ObservableObject {
@@ -73,6 +74,19 @@ final class SlideLibraryStore: ObservableObject {
         activeIndex = 0
     }
 
+    func renameFolder(_ folder: SlideFolder, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
+        folders[index].name = name
+    }
+
+    func rename(_ slide: SlideItem, to name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let folderIndex = activeFolderIndex,
+              let index = folders[folderIndex].slides.firstIndex(where: { $0.id == slide.id }) else { return }
+        folders[folderIndex].slides[index].displayName = name
+    }
+
     func deleteFolder(_ folder: SlideFolder) {
         guard let index = folders.firstIndex(where: { $0.id == folder.id }) else { return }
         for slide in folders[index].slides { try? FileManager.default.removeItem(at: documents.appendingPathComponent(slide.fileName)) }
@@ -97,6 +111,66 @@ final class SlideLibraryStore: ObservableObject {
                 print("❌ 投影片匯入失敗: \(error.localizedDescription)")
             }
         }
+    }
+
+    func importPDF(from url: URL) async throws -> Bool {
+        let data = try Data(contentsOf: url)
+        guard let document = PDFDocument(data: data) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+
+        let baseName = url.deletingPathExtension().lastPathComponent
+        var imported = false
+        for pageIndex in 0..<document.pageCount {
+            guard let page = document.page(at: pageIndex),
+                  let jpegData = renderPDFPageAsJPEG(page) else { continue }
+
+            let id = UUID().uuidString
+            let fileName = "slide_pdf_\(id).jpg"
+            let destination = documents.appendingPathComponent(fileName)
+            try jpegData.write(to: destination)
+
+            await MainActor.run {
+                let folderIndex = self.ensureFolder()
+                let slide = SlideItem(
+                    fileName: fileName,
+                    displayName: "\(baseName) \(pageIndex + 1)"
+                )
+                self.folders[folderIndex].slides.append(slide)
+                if self.folders[folderIndex].slides.count == 1 {
+                    self.activeIndex = 0
+                }
+            }
+            imported = true
+        }
+        return imported
+    }
+
+    private func renderPDFPageAsJPEG(_ page: PDFPage) -> Data? {
+        let pageBounds = page.bounds(for: .mediaBox)
+        guard pageBounds.width > 0, pageBounds.height > 0 else { return nil }
+
+        let maxPixelSide: CGFloat = 1920
+        let scale = min(maxPixelSide / max(pageBounds.width, pageBounds.height), 3.0)
+        let targetSize = CGSize(width: pageBounds.width * scale, height: pageBounds.height * scale)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+        let image = renderer.image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: targetSize))
+
+            let cgContext = context.cgContext
+            cgContext.saveGState()
+            cgContext.translateBy(x: 0, y: targetSize.height)
+            cgContext.scaleBy(x: scale, y: -scale)
+            cgContext.translateBy(x: -pageBounds.minX, y: -pageBounds.minY)
+            page.draw(with: .mediaBox, to: cgContext)
+            cgContext.restoreGState()
+        }
+
+        return image.jpegData(compressionQuality: 0.9)
     }
 
     func select(_ slide: SlideItem) {
