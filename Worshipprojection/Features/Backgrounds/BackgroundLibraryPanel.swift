@@ -213,8 +213,8 @@ struct BackgroundLibraryPanel: View {
                     Rectangle().fill(Color.black)
                         .overlay(Image(systemName: "video.fill").foregroundColor(.white.opacity(0.5)))
                 }
-            } else if let uiImage = UIImage(contentsOfFile: background.fileURL.path) {
-                Image(uiImage: uiImage).resizable().aspectRatio(contentMode: .fill)
+            } else if !background.isVideo {
+                CachedFileImage(url: background.fileURL, maxPixelSize: 400, contentMode: .fill)
             } else {
                 Rectangle().fill(Color.gray.opacity(0.3))
             }

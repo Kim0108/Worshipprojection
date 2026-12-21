@@ -235,17 +235,10 @@ struct SlideLibraryPanel: View {
 
     private func slideThumbnail(_ slide: SlideItem) -> some View {
         ZStack {
-            if let uiImage = UIImage(contentsOfFile: slide.fileURL.path) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Color.black)
-            } else {
-                Rectangle()
-                    .fill(Color.gray.opacity(0.25))
-                    .overlay(Image(systemName: "photo").foregroundColor(.secondary))
-            }
+            // 縮圖只解 400px 並快取，捲動時不再反覆解原圖
+            CachedFileImage(url: slide.fileURL, maxPixelSize: 400, contentMode: .fit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black)
         }
     }
 }
