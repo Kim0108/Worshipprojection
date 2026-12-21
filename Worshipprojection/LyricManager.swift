@@ -13,6 +13,7 @@ class LyricManager: ObservableObject {
     let slideLibraryStore = SlideLibraryStore()
     let projectionStateStore = ProjectionStateStore()
     let liveOutputService = LiveOutputService()
+    let resourceMonitor = DeviceResourceMonitor()
     private lazy var projectPackageService = ProjectPackageService(songStore: songLibraryStore, setlistStore: setlistStore)
     var projectionMode: ProjectionMode {
         get { projectionStateStore.projectionMode }
@@ -70,13 +71,9 @@ class LyricManager: ObservableObject {
     }
     
 // 💡 新增：儲存與內存的顯示字串
-    @Published var storageUsageString: String = "計算中..."
-    @Published var memoryUsageString: String = "計算中..."
-    private var memoryTimer: AnyCancellable? // 用來定時刷新內存
+    var storageUsageString: String { resourceMonitor.storageUsageString }
+    var memoryUsageString: String { resourceMonitor.memoryUsageString }
     
-    private var documentsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    }
     // --- 1. 資料庫：歌詞與背景 ---
     // ⭐️ 新增：今日流程與分類狀態
     
@@ -90,7 +87,7 @@ class LyricManager: ObservableObject {
 
     init() {
         updateStorageUsage() // 💡 啟動時先算一次容量
-        startMemoryMonitoring()
+        resourceMonitor.startMonitoring()
         clearTempDirectory()
         // 在 LyricManager 的 init() 裡面：
         projectionStateStore.onStateChanged = { [weak self] state in
@@ -130,6 +127,9 @@ class LyricManager: ObservableObject {
             }
             .store(in: &cancellables)
 
+        resourceMonitor.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
     }
 
     func setRole(_ role: AppRole) { appRole = role; liveOutputService.setRole(role) }
@@ -145,56 +145,8 @@ class LyricManager: ObservableObject {
     // MARK: - 📊 效能與內存監測工具
     
     /// 核心功能：計算沙盒 Documents 資料夾的總大小
-    func updateStorageUsage() {
-        let fileManager = FileManager.default
-        do {
-            let fileURLs = try fileManager.contentsOfDirectory(at: documentsDirectory, includingPropertiesForKeys: [.fileSizeKey], options: [])
-            var totalSize: Int64 = 0
-            for fileURL in fileURLs {
-                let resourceValues = try fileURL.resourceValues(forKeys: [.fileSizeKey])
-                if let fileSize = resourceValues.fileSize {
-                    totalSize += Int64(fileSize)
-                }
-            }
-            let formatter = ByteCountFormatter()
-            formatter.allowedUnits = [.useMB, .useGB]
-            formatter.countStyle = .file
-            
-            DispatchQueue.main.async {
-                self.storageUsageString = formatter.string(fromByteCount: totalSize)
-            }
-        } catch {
-            print("❌ 計算硬碟空間失敗: \(error)")
-        }
-    }
-    
-    /// 核心功能：每 2 秒抓取一次 iOS 系統分配給此 App 的真實執行內存 (RAM)
-    private func startMemoryMonitoring() {
-        memoryTimer = Timer.publish(every: 2.0, on: .main, in: .common)
-            .autoconnect()
-            .sink { [weak self] _ in
-                self?.updateMemoryUsage()
-            }
-    }
-    
-    private func updateMemoryUsage() {
-        var info = mach_task_basic_info()
-        var count = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info_data_t>.size / MemoryLayout<integer_t>.size)
-        
-        let kerr = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &count)
-            }
-        }
-        
-        if kerr == KERN_SUCCESS {
-            let usedBytes = Double(info.resident_size)
-            let usedMB = usedBytes / 1024.0 / 1024.0
-            DispatchQueue.main.async {
-                self.memoryUsageString = String(format: "%.1f MB", usedMB)
-            }
-        }
-    }
+    func updateStorageUsage() { resourceMonitor.updateStorageUsage() }
+    func updateMemoryUsage() { resourceMonitor.updateMemoryUsage() }
     func addToSetlist(_ song: Song) {
         todaySetlistEntries.append(SetlistEntry(song: canonicalSong(for: song)))
     }
@@ -353,19 +305,7 @@ class LyricManager: ObservableObject {
     }
 
     func triggerAppSlimming() {
-        // 1. 執行物理刪除暫存垃圾
-        clearTempDirectory()
-        
-        // 2. 強制系統做一次記憶體垃圾回收（有助於降低 RAM 數字）
-        // iOS 沒有手動 GC，但我們可以透過清空沒用到的緩存間接釋放
-        if selectedBackground == nil {
-            // 如果當前沒播背景，通知系統釋放一些記憶體
-            URLCache.shared.removeAllCachedResponses()
-        }
-        
-        // 3. ⭐️ 關鍵：不等定時器，點擊的「當下」立刻強制計算最新數據
-        updateStorageUsage()
-        updateMemoryUsage()
+        resourceMonitor.refreshAfterCleanup(backgroundIsActive: selectedBackground != nil)
     }
     // MARK: - 投影片協調 API
     var activeSlideFolder: SlideFolder? { slideLibraryStore.activeFolder }
@@ -444,16 +384,5 @@ class LyricManager: ObservableObject {
     }
 
 // MARK: - 🧹 系統深度清理 (清除幽靈暫存檔)
-    func clearTempDirectory() {
-        let tempDirectory = FileManager.default.temporaryDirectory
-        do {
-            let tempFiles = try FileManager.default.contentsOfDirectory(at: tempDirectory, includingPropertiesForKeys: nil, options: [])
-            for file in tempFiles {
-                try FileManager.default.removeItem(at: file)
-                print("🧹 成功清除殘留暫存檔：\(file.lastPathComponent)")
-            }
-        } catch {
-            print("❌ 清除暫存檔失敗：\(error)")
-        }
-    }
+    func clearTempDirectory() { resourceMonitor.clearImportTemporaryFiles() }
 }
