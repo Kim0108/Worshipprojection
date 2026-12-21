@@ -6,6 +6,8 @@ struct SongEditorView: View {
     @Environment(\.dismiss) var dismiss
     
     var editingSong: Song? = nil
+    var editingFromSetlist = false
+    var sourceSongID: UUID? = nil
     
     @State private var title: String = ""
     @State private var rawText: String = ""
@@ -199,7 +201,7 @@ struct SongEditorView: View {
         let newColorData = ColorData(r: r, g: g, b: b)
 
         if let song = editingSong {
-            var updated = manager.canonicalSong(for: song)
+            var updated = editingFromSetlist ? song : manager.canonicalSong(for: song)
             updated.title = title
             updated.rawText = rawText
 
@@ -212,7 +214,11 @@ struct SongEditorView: View {
             updated.style.horizontalAlignment = horizontalAlignment
             updated.style.textColor = newColorData
 
-            manager.updateSong(updated)
+            if editingFromSetlist {
+                manager.updateSetlistSong(updated, sourceSongID: sourceSongID ?? song.id)
+            } else {
+                manager.updateSong(updated)
+            }
         } else {
             manager.addSong(title: title,
                             text: rawText,
