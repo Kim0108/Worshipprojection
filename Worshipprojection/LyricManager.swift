@@ -135,6 +135,10 @@ class LyricManager: ObservableObject {
         todaySetlistEntries.removeAll { ids.contains($0.id) }
     }
 
+    func moveSetlistEntries(from source: IndexSet, to destination: Int) {
+        todaySetlistEntries.move(fromOffsets: source, toOffset: destination)
+    }
+
     func clearTodaySetlist() {
         todaySetlistEntries.removeAll()
     }

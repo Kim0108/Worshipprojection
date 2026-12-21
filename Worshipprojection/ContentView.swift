@@ -35,6 +35,7 @@ struct ContentView: View {
     @State private var importErrorMessage: String?
     @State private var selectedSongIDs = Set<UUID>()
     @State private var isSelectingSongs = false
+    @State private var isReorderingSetlist = false
     @State private var songFolderFilter: SongFolderFilter = .all
     @State private var showingSongFolders = false
     @State private var isLayoutEditing = false
@@ -331,6 +332,12 @@ extension ContentView {
                     .font(.headline)
                 Spacer()
                 if manager.currentCategory == .today && !manager.todaySetlistEntries.isEmpty {
+                    Button(isReorderingSetlist ? "完成" : "排序") {
+                        isReorderingSetlist.toggle()
+                        isSelectingSongs = false
+                        selectedSongIDs.removeAll()
+                    }
+                    .font(.subheadline)
                     Button("清空") { showingClearSetlistConfirmation = true }
                         .font(.subheadline)
                         .foregroundColor(.red)
@@ -342,6 +349,7 @@ extension ContentView {
                     .font(.subheadline)
                 }
                 Button(isSelectingSongs ? "完成" : "選取") {
+                    isReorderingSetlist = false
                     isSelectingSongs.toggle()
                     if !isSelectingSongs {
                         selectedSongIDs.removeAll()
@@ -420,6 +428,7 @@ extension ContentView {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
+                        if isReorderingSetlist { return }
                         if isSelectingSongs {
                             toggleSongSelection(row.id)
                         } else {
@@ -455,12 +464,19 @@ extension ContentView {
                         manager.allSongs.removeAll { ids.contains($0.id) }
                     }
                 }
+                .onMove { source, destination in
+                    if manager.currentCategory == .today {
+                        manager.moveSetlistEntries(from: source, to: destination)
+                    }
+                }
             }
             .listStyle(.plain)
+            .environment(\.editMode, .constant(isReorderingSetlist && manager.currentCategory == .today ? .active : .inactive))
         }
         .onChange(of: manager.currentCategory) { _, _ in
             selectedSongIDs.removeAll()
             isSelectingSongs = false
+            isReorderingSetlist = false
         }
         .onChange(of: songFolderFilter) { _, _ in
             selectedSongIDs.removeAll()
