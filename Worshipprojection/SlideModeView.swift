@@ -133,11 +133,7 @@ struct SlideModeView: View {
                 Toggle("廣播同步", isOn: Binding(
                     get: { manager.multipeerManager.isActive },
                     set: { isActive in
-                        if isActive {
-                            manager.multipeerManager.startConnection(role: .broadcaster)
-                        } else {
-                            manager.multipeerManager.stopAll()
-                        }
+                        manager.setBroadcasting(isActive)
                     }
                 ))
                 .toggleStyle(.button)

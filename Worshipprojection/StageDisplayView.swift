@@ -32,7 +32,7 @@ struct StageDisplayView: View {
                 VStack {
                     HStack {
                         Button(action: {
-                            multipeerManager.stopAll()
+                            lyricManager.leaveCurrentRole()
                             onExit?()
                             dismiss()
                         }) {
@@ -70,7 +70,7 @@ struct StageDisplayView: View {
         .onAppear {
             // 💡 修改：改為呼叫全新改版的「雙向自動連線」
             if multipeerManager.connectionRole != .receiver {
-                multipeerManager.startConnection(role: .receiver)
+                lyricManager.setRole(.teleprompter)
             }
             
             // 💡 自動化體驗：進入提詞機畫面 3 秒後，自動隱藏控制鈕，保持舞台畫面純淨

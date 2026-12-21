@@ -305,10 +305,7 @@ extension ContentView {
                     // ⭐️ 主控端廣播開關
                     Toggle("廣播同步", isOn: Binding(
                         get: { manager.multipeerManager.isActive },
-                        set: { isActive in
-                            if isActive { manager.multipeerManager.startConnection(role: .broadcaster) }
-                            else { manager.multipeerManager.stopAll() }
-                        }
+                        set: { isActive in manager.setBroadcasting(isActive) }
                     ))
                     .toggleStyle(.button)
                     .tint(.green)

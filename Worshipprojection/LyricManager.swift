@@ -5,19 +5,41 @@ import PhotosUI
 internal import UniformTypeIdentifiers
 
 class LyricManager: ObservableObject {
-    private var isReceivingFromNetwork = false
     @Published var appRole: AppRole?
-    @Published var projectionMode: ProjectionMode = .lyricsWithBackground
-    
-// 💡 新增：儲存與內存的顯示字串
-    @Published var storageUsageString: String = "計算中..."
-    @Published var memoryUsageString: String = "計算中..."
-    private var memoryTimer: AnyCancellable? // 用來定時刷新內存
-    
-    // --- 1. 資料庫：歌詞與背景 ---
+
     let songLibraryStore = SongLibraryStore()
     let setlistStore = SetlistStore()
+    let backgroundLibraryStore = BackgroundLibraryStore()
+    let slideLibraryStore = SlideLibraryStore()
+    let projectionStateStore = ProjectionStateStore()
+    let liveOutputService = LiveOutputService()
     private lazy var projectPackageService = ProjectPackageService(songStore: songLibraryStore, setlistStore: setlistStore)
+    var projectionMode: ProjectionMode {
+        get { projectionStateStore.projectionMode }
+        set { projectionStateStore.projectionMode = newValue }
+    }
+    var isSlideBlackout: Bool {
+        get { projectionStateStore.isSlideBlackout }
+        set { projectionStateStore.isSlideBlackout = newValue }
+    }
+    var activeStyle: TextSettings {
+        get { projectionStateStore.activeStyle }
+        set { projectionStateStore.activeStyle = newValue }
+    }
+    var activeLyricContent: String {
+        get { projectionStateStore.activeLyricContent }
+        set { projectionStateStore.activeLyricContent = newValue }
+    }
+    var selectedBackground: BackgroundItem? {
+        get { projectionStateStore.selectedBackground }
+        set { projectionStateStore.selectedBackground = newValue }
+    }
+    var previousBackground: BackgroundItem? {
+        get { projectionStateStore.previousBackground }
+        set { projectionStateStore.previousBackground = newValue }
+    }
+    var multipeerManager: MultipeerManager { liveOutputService.multipeerManager }
+    var webServer: WebTeleprompterServer { liveOutputService.webServer }
     var allSongs: [Song] {
         get { songLibraryStore.songs }
         set { songLibraryStore.songs = newValue }
@@ -26,8 +48,6 @@ class LyricManager: ObservableObject {
         get { setlistStore.entries }
         set { setlistStore.entries = newValue }
     }
-    let backgroundLibraryStore = BackgroundLibraryStore()
-    let slideLibraryStore = SlideLibraryStore()
     var backgroundFolders: [BackgroundFolder] {
         get { backgroundLibraryStore.folders }
         set { backgroundLibraryStore.folders = newValue }
@@ -49,148 +69,77 @@ class LyricManager: ObservableObject {
         set { slideLibraryStore.activeFolderID = newValue }
     }
     
-    @Published var isSlideBlackout = false
+// 💡 新增：儲存與內存的顯示字串
+    @Published var storageUsageString: String = "計算中..."
+    @Published var memoryUsageString: String = "計算中..."
+    private var memoryTimer: AnyCancellable? // 用來定時刷新內存
     
+    private var documentsDirectory: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+    // --- 1. 資料庫：歌詞與背景 ---
     // ⭐️ 新增：今日流程與分類狀態
+    
     enum SidebarCategory { case all, today }
     @Published var currentCategory: SidebarCategory = .today
     @Published var selectedSong: Song? // 單純紀錄選中的歌供 UI 預備，不觸發 Live 畫面
     
-    @Published var activeStyle: TextSettings = TextSettings() {
-        didSet {
-            if !isReceivingFromNetwork {
-                sendActiveState()
-            }
-        }
-    } // 正在投影的樣式
-    // ⭐️ 1. 新增：建立同步管理器
-    @Published var multipeerManager = MultipeerManager()
-    @Published var webServer = WebTeleprompterServer()
-//    @Published var activeLyricContent: String = "" // 目前投影在銀幕上的文字內容
-    // ⭐️ 2. 修改：當文字改變時，自動發送給台上的設備
-    @Published var activeLyricContent: String = "" {
-        didSet {
-                // 傳送限制：只有在「不是」從網路接收資料時（代表是自己手動點擊歌詞），才廣播給對方
-                if !isReceivingFromNetwork {
-                    sendActiveState()
-                }
-            }
-    }
     
-    @Published var previousBackground: BackgroundItem? = nil
-    @Published var selectedBackground: BackgroundItem? {
-        didSet {
-            // 邏輯：當新背景被賦值時，把舊背景存到 previousBackground
-            if selectedBackground == nil {
-                previousBackground = nil
-            } else if let old = oldValue, old.id != selectedBackground?.id {
-                previousBackground = old
-            }
-        }
-    }
-    
-    // --- 3. 儲存路徑 ---
-    private var songsURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("songs_v2.json")
-    }
-    private var backgroundsURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("backgrounds_v2.json")
-    }
-    private var backgroundFoldersURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("background_folders_v1.json")
-    }
-    private var slidesURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("slides_v1.json")
-    }
-    private var slideFoldersURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("slide_folders_v1.json")
-    }
-    // ⭐️ 新增 Setlist 儲存路徑
-    private var setlistURL: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("setlist_v2.json")
-    }
-    // 儲存路徑
-    private var documentsDirectory: URL {
-        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-    }
 // 💡 在變數宣告區，加上這行（用來儲存訂閱狀態）
     private var cancellables = Set<AnyCancellable>()
 
     init() {
         updateStorageUsage() // 💡 啟動時先算一次容量
         startMemoryMonitoring()
-        clearTempDirectory()// 💡 加上這行：一打開 App 就把沒用的暫存全砍了
+        clearTempDirectory()
         // 在 LyricManager 的 init() 裡面：
+        projectionStateStore.onStateChanged = { [weak self] state in
+            self?.liveOutputService.publish(state)
+        }
+        liveOutputService.onReceivedState = { [weak self] state in
+            self?.projectionStateStore.applyRemote(state)
+        }
+        liveOutputService.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
+        projectionStateStore.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
+
         songLibraryStore.objectWillChange
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.objectWillChange.send() }
+            }
             .store(in: &cancellables)
+
         setlistStore.objectWillChange
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.objectWillChange.send() }
+            }
             .store(in: &cancellables)
+
         backgroundLibraryStore.objectWillChange
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .sink { [weak self] _ in
+                DispatchQueue.main.async { self?.objectWillChange.send() }
+            }
             .store(in: &cancellables)
+
         slideLibraryStore.objectWillChange
-            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
-            .store(in: &cancellables)
-        multipeerManager.onReceivedData = { [weak self] data in
-            self?.receive(data)
-        }
-// 轉發機制：
-        multipeerManager.objectWillChange
             .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.objectWillChange.send() // 當內層變動，觸發外層刷新
-                }
+                DispatchQueue.main.async { self?.objectWillChange.send() }
             }
             .store(in: &cancellables)
 
-        webServer.objectWillChange
-            .sink { [weak self] _ in
-                DispatchQueue.main.async {
-                    self?.objectWillChange.send()
-                }
-            }
-            .store(in: &cancellables)
     }
 
-    func setRole(_ role: AppRole) {
-        appRole = role
-        switch role {
-        case .broadcaster:
-            multipeerManager.startConnection(role: .broadcaster)
-        case .teleprompter:
-            multipeerManager.startConnection(role: .receiver)
-        }
-    }
+    func setRole(_ role: AppRole) { appRole = role; liveOutputService.setRole(role) }
 
     func leaveCurrentRole() {
         appRole = nil
-        multipeerManager.stopAll()
+        liveOutputService.leaveRole()
     }
 
-    private func sendActiveState() {
-        let state = LiveSyncState(lyric: activeLyricContent, style: activeStyle)
-        webServer.publish(state)
-
-        guard appRole == .broadcaster || multipeerManager.connectionRole == .broadcaster else { return }
-        multipeerManager.send(state: state)
-    }
-
-    private func receive(_ data: Data) {
-        isReceivingFromNetwork = true
-        defer { isReceivingFromNetwork = false }
-
-        if let state = try? JSONDecoder().decode(LiveSyncState.self, from: data) {
-            activeStyle = state.style
-            activeLyricContent = state.lyric
-            return
-        }
-
-        if let receivedText = String(data: data, encoding: .utf8) {
-            activeLyricContent = receivedText
-        }
-    }
+    func setBroadcasting(_ enabled: Bool) { liveOutputService.setBroadcasting(enabled) }
 // MARK: - 🗑️ 修正版：實體物理刪除背景
     // 💡 同時刪除硬碟實體檔案、清空記憶體播放器、並從對應的資料夾陣列中移除
     // MARK: - 📊 效能與內存監測工具
@@ -246,7 +195,6 @@ class LyricManager: ObservableObject {
             }
         }
     }
-    // 💡 3. 刪除「整個背景資料夾」時，一併刪除裡面的所有檔案
     func addToSetlist(_ song: Song) {
         todaySetlistEntries.append(SetlistEntry(song: canonicalSong(for: song)))
     }
@@ -488,14 +436,14 @@ class LyricManager: ObservableObject {
         if selectedSong == nil { selectedSong = importedSong }
     }
     func startWebTeleprompter() {
-        webServer.start(initialState: LiveSyncState(lyric: activeLyricContent, style: activeStyle))
+        liveOutputService.startWebTeleprompter(with: LiveSyncState(lyric: activeLyricContent, style: activeStyle))
     }
 
     func stopWebTeleprompter() {
-        webServer.stop()
+        liveOutputService.stopWebTeleprompter()
     }
 
-    // MARK: - 永久化存取
+// MARK: - 🧹 系統深度清理 (清除幽靈暫存檔)
     func clearTempDirectory() {
         let tempDirectory = FileManager.default.temporaryDirectory
         do {
