@@ -20,11 +20,20 @@ class LyricManager: ObservableObject {
         get { setlistStore.entries }
         set { setlistStore.entries = newValue }
     }
-    @Published var slideFolders: [SlideFolder] = [] {
-        didSet { saveSlides() }
+    let slideLibraryStore = SlideLibraryStore()
+    var slideFolders: [SlideFolder] {
+        get { slideLibraryStore.folders }
+        set { slideLibraryStore.folders = newValue }
     }
-    @Published var activeSlideIndex: Int = 0
-    @Published var activeSlideFolderID: UUID?
+    var activeSlideIndex: Int {
+        get { slideLibraryStore.activeIndex }
+        set { slideLibraryStore.activeIndex = newValue }
+    }
+    var activeSlideFolderID: UUID? {
+        get { slideLibraryStore.activeFolderID }
+        set { slideLibraryStore.activeFolderID = newValue }
+    }
+    
     @Published var isSlideBlackout = false
     
     // ⭐️ 新增：今日流程與分類狀態
@@ -74,7 +83,9 @@ class LyricManager: ObservableObject {
     private var cancellables = Set<AnyCancellable>()
 
     init() {
-        loadSlides()
+        slideLibraryStore.objectWillChange
+            .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
+            .store(in: &cancellables)
         // 在 LyricManager 的 init() 裡面：
         songLibraryStore.objectWillChange
             .sink { [weak self] _ in DispatchQueue.main.async { self?.objectWillChange.send() } }
@@ -240,79 +251,38 @@ class LyricManager: ObservableObject {
 
     // MARK: - 投影片管理
 
-    var activeSlideFolder: SlideFolder? {
-        guard let index = activeSlideFolderIndex else { return nil }
-        return slideFolders[index]
-    }
-
-    var slideLibrary: [SlideItem] {
-        activeSlideFolder?.slides ?? []
-    }
-
-    var activeSlide: SlideItem? {
-        guard !isSlideBlackout, slideLibrary.indices.contains(activeSlideIndex) else { return nil }
-        return slideLibrary[activeSlideIndex]
-    }
+    var activeSlideFolder: SlideFolder? { slideLibraryStore.activeFolder }
+    var slideLibrary: [SlideItem] { slideLibraryStore.activeSlides }
+    var activeSlide: SlideItem? { isSlideBlackout ? nil : slideLibraryStore.activeSlide }
 
     private var activeSlideFolderIndex: Int? {
         if let id = activeSlideFolderID,
-           let index = slideFolders.firstIndex(where: { $0.id == id }) {
-            return index
-        }
+           let index = slideFolders.firstIndex(where: { $0.id == id }) { return index }
         return slideFolders.indices.first
     }
 
     private func ensureSlideFolder() -> Int {
         if let index = activeSlideFolderIndex {
-            if activeSlideFolderID == nil {
-                activeSlideFolderID = slideFolders[index].id
-            }
+            if activeSlideFolderID == nil { activeSlideFolderID = slideFolders[index].id }
             return index
         }
-
-        let folder = SlideFolder(name: "預設簡報")
-        slideFolders.append(folder)
-        activeSlideFolderID = folder.id
-        activeSlideIndex = 0
+        slideLibraryStore.createFolder(named: "預設簡報")
         return 0
     }
 
     func createSlideFolder(named name: String) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let folderName = trimmedName.isEmpty ? "新簡報" : trimmedName
-        let folder = SlideFolder(name: folderName)
-        slideFolders.append(folder)
-        activeSlideFolderID = folder.id
-        activeSlideIndex = 0
+        slideLibraryStore.createFolder(named: name)
         isSlideBlackout = false
     }
 
     func selectSlideFolder(_ folder: SlideFolder) {
-        guard slideFolders.contains(where: { $0.id == folder.id }) else { return }
-        activeSlideFolderID = folder.id
-        activeSlideIndex = 0
+        slideLibraryStore.selectFolder(folder)
         isSlideBlackout = false
     }
 
     func deleteSlideFolder(_ folder: SlideFolder) {
-        guard let index = slideFolders.firstIndex(where: { $0.id == folder.id }) else { return }
-        for slide in slideFolders[index].slides {
-            let fileURL = documentsDirectory.appendingPathComponent(slide.fileName)
-            if FileManager.default.fileExists(atPath: fileURL.path) {
-                try? FileManager.default.removeItem(at: fileURL)
-            }
-        }
-        slideFolders.remove(at: index)
-        if slideFolders.isEmpty {
-            activeSlideFolderID = nil
-            activeSlideIndex = 0
-            isSlideBlackout = false
-        } else {
-            let nextIndex = min(index, slideFolders.count - 1)
-            activeSlideFolderID = slideFolders[nextIndex].id
-            activeSlideIndex = 0
-            isSlideBlackout = false
-        }
+        slideLibraryStore.deleteFolder(folder)
+        isSlideBlackout = false
     }
 
     func renameSlideFolder(_ folder: SlideFolder, to name: String) {
@@ -323,33 +293,8 @@ class LyricManager: ObservableObject {
     }
 
     func importSlides(from items: [PhotosPickerItem]) async {
-        for item in items {
-            do {
-                guard let data = try await item.loadTransferable(type: Data.self),
-                      let image = UIImage(data: data),
-                      let jpegData = image.jpegData(compressionQuality: 0.85) else { continue }
-
-                let id = UUID().uuidString
-                let fileName = "slide_\(id).jpg"
-                let destination = documentsDirectory.appendingPathComponent(fileName)
-                try jpegData.write(to: destination)
-
-                await MainActor.run {
-                    let folderIndex = self.ensureSlideFolder()
-                    let slide = SlideItem(
-                        fileName: fileName,
-                        displayName: "投影片 \(self.slideFolders[folderIndex].slides.count + 1)"
-                    )
-                    self.slideFolders[folderIndex].slides.append(slide)
-                    if self.slideFolders[folderIndex].slides.count == 1 {
-                        self.activeSlideIndex = 0
-                    }
-                    self.isSlideBlackout = false
-                }
-            } catch {
-                print("❌ 投影片匯入失敗: \(error.localizedDescription)")
-            }
-        }
+        await slideLibraryStore.importItems(from: items)
+        isSlideBlackout = false
     }
 
     func importPDFSlides(from url: URL) async throws {
@@ -411,32 +356,22 @@ class LyricManager: ObservableObject {
     }
 
     func selectSlide(_ slide: SlideItem) {
-        guard let index = slideLibrary.firstIndex(where: { $0.id == slide.id }) else { return }
-        activeSlideIndex = index
+        slideLibraryStore.select(slide)
         isSlideBlackout = false
     }
 
     func goToPreviousSlide() {
-        guard !slideLibrary.isEmpty else { return }
-        activeSlideIndex = max(activeSlideIndex - 1, 0)
+        slideLibraryStore.previous()
         isSlideBlackout = false
     }
 
     func goToNextSlide() {
-        guard !slideLibrary.isEmpty else { return }
-        activeSlideIndex = min(activeSlideIndex + 1, slideLibrary.count - 1)
+        slideLibraryStore.next()
         isSlideBlackout = false
     }
 
     func deleteSlide(_ slide: SlideItem) {
-        guard let folderIndex = activeSlideFolderIndex,
-              let index = slideFolders[folderIndex].slides.firstIndex(where: { $0.id == slide.id }) else { return }
-        let fileURL = documentsDirectory.appendingPathComponent(slide.fileName)
-        if FileManager.default.fileExists(atPath: fileURL.path) {
-            try? FileManager.default.removeItem(at: fileURL)
-        }
-        slideFolders[folderIndex].slides.remove(at: index)
-        activeSlideIndex = min(activeSlideIndex, max(slideLibrary.count - 1, 0))
+        slideLibraryStore.delete(slide)
     }
 
     func renameSlide(_ slide: SlideItem, to name: String) {
@@ -448,24 +383,12 @@ class LyricManager: ObservableObject {
     }
 
     func deleteSlides(at offsets: IndexSet) {
-        for index in offsets.sorted(by: >) {
-            guard slideLibrary.indices.contains(index) else { continue }
-            deleteSlide(slideLibrary[index])
-        }
+        slideLibraryStore.delete(at: offsets)
     }
 
     func moveSlides(from source: IndexSet, to destination: Int) {
-        guard let folderIndex = activeSlideFolderIndex else { return }
-        let currentSlideID = activeSlide?.id
-        slideFolders[folderIndex].slides.move(fromOffsets: source, toOffset: destination)
-        if let currentSlideID,
-           let newIndex = slideFolders[folderIndex].slides.firstIndex(where: { $0.id == currentSlideID }) {
-            activeSlideIndex = newIndex
-        } else {
-            activeSlideIndex = min(activeSlideIndex, max(slideLibrary.count - 1, 0))
-        }
+        slideLibraryStore.move(from: source, to: destination)
     }
-
     func exportPackage(format: ProjectExportFormat = .json) -> WorshipProjectDocument {
         projectPackageService.export(format: format)
     }
@@ -487,26 +410,4 @@ class LyricManager: ObservableObject {
         webServer.stop()
     }
 
-    // MARK: - 永久化存取
-    private func saveSlides() {
-        do {
-            let data = try JSONEncoder().encode(slideFolders)
-            try data.write(to: slideFoldersURL)
-        } catch { print("❌ 投影片存檔失敗: \(error)") }
-    }
-
-    private func loadSlides() {
-        if let data = try? Data(contentsOf: slideFoldersURL),
-           let decoded = try? JSONDecoder().decode([SlideFolder].self, from: data) {
-            slideFolders = decoded
-            activeSlideFolderID = decoded.first?.id
-            return
-        }
-
-        guard let data = try? Data(contentsOf: slidesURL) else { return }
-        if let legacySlides = try? JSONDecoder().decode([SlideItem].self, from: data) {
-            slideFolders = [SlideFolder(name: "預設簡報", slides: legacySlides)]
-            activeSlideFolderID = slideFolders.first?.id
-        }
-    }
 }
