@@ -1,6 +1,6 @@
 import SwiftUI
-import PhotosUI
 import UIKit
+internal import UniformTypeIdentifiers
 
 struct ContentView: View {
     @EnvironmentObject var manager: LyricManager
@@ -14,7 +14,6 @@ struct ContentView: View {
     @State private var editingTarget: Song? = nil
     @State private var editingTargetIsSetlist = false
     @State private var editingTargetSourceSongID: UUID?
-    @State private var selectedPhotosItem: PhotosPickerItem? = nil
     @State private var showingExporter = false
     @State private var showingImporter = false
     @State private var showingFileManagement = false
@@ -73,7 +72,15 @@ struct ContentView: View {
         }
         .sheet(isPresented: $showingLayoutSettings) {
             NavigationStack {
-                layoutSettingsArea
+                ProjectionLayoutSettingsView(
+                    isCompact: sizeClass == .compact,
+                    isLayoutEditing: $isLayoutEditing,
+                    isLeftPanelHidden: $isLeftPanelHidden,
+                    ipadLivePreviewHeight: $ipadLivePreviewHeight,
+                    iphoneLivePreviewHeight: $iphoneLivePreviewHeight,
+                    segmentColumnCount: $segmentColumnCount,
+                    segmentCardHeight: $segmentCardHeight
+                )
                     .navigationTitle("版面設定")
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -319,107 +326,14 @@ extension ContentView {
     }
 
     private var fileManagementArea: some View {
-        List {
-            Section("可攜式專案包") {
-                Picker("匯出格式", selection: $exportFormat) {
-                    ForEach(ProjectExportFormat.allCases) { format in
-                        Text(format.title).tag(format)
-                    }
-                }
-
-                Button {
-                    beginProjectExport()
-                } label: {
-                    Label("匯出歌曲、流程與格式", systemImage: "square.and.arrow.up")
-                }
-
-                Button {
-                    beginProjectImport()
-                } label: {
-                    Label("匯入專案包", systemImage: "square.and.arrow.down")
-                }
-            }
-
-            Section("Web 提詞機") {
-                if manager.webServer.isRunning {
-                    LabeledContent("網址", value: manager.webServer.urlString ?? "取得中")
-                    if let urlString = manager.webServer.urlString {
-                        Button {
-                            UIPasteboard.general.string = urlString
-                            importErrorMessage = "已複製 Web 提詞機網址：\(urlString)"
-                        } label: {
-                            Label("複製網址", systemImage: "doc.on.doc")
-                        }
-                    }
-                    Button {
-                        manager.stopWebTeleprompter()
-                    } label: {
-                        Label("停止 Web 提詞機", systemImage: "stop.circle")
-                    }
-                } else {
-                    Text("iPad 開啟後，同一路由器內的手機或電腦可用瀏覽器開啟網址觀看歌詞。")
-                        .foregroundColor(.secondary)
-                    Button {
-                        manager.startWebTeleprompter()
-                    } label: {
-                        Label("啟動 Web 提詞機", systemImage: "network")
-                    }
-                }
-            }
-
-            Section("目前內容") {
-                LabeledContent("歌曲", value: "\(manager.allSongs.count) 首")
-                LabeledContent("今日流程", value: "\(manager.todaySetlistEntries.count) 首")
-                LabeledContent("背景素材", value: "\(backgroundManager.totalBackgroundCount) 個（不打包）")
-                LabeledContent("投放模式", value: manager.projectionMode.title)
-            }
-
-            Section("移除所有背景檔") {
-                Button(role: .destructive) {
-                    backgroundManager.deleteAllBackgrounds()
-                } label: {
-                    Label("刪除全部背景素材", systemImage: "trash")
-                }
-            }
-            // 💡 新增：App 狀態與內存儀表板
-            Section(header: Text("App 資源監測")) {
-                HStack {
-                    Label("目前執行記憶體", systemImage: "cpu")
-                    Spacer()
-                    Text(backgroundManager.memoryUsageString)
-                        .fontWeight(.bold)
-                        .foregroundColor(.blue)
-                }
-                HStack {
-                    Label("背景素材使用空間", systemImage: "internaldrive")
-                    Spacer()
-                    Text(backgroundManager.storageUsageString)
-                        .foregroundColor(.gray)
-                }
-            }
-        }
-    }
-
-    private var fileManagementToolbar: some View {
-        HStack(spacing: 12) {
-            Button {
-                beginProjectExport()
-            } label: {
-                Label("匯出", systemImage: "square.and.arrow.up")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-
-            Button {
-                beginProjectImport()
-            } label: {
-                Label("匯入", systemImage: "square.and.arrow.down")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-        }
-        .padding()
-        .background(Color(UIColor.systemBackground))
+        ProjectFileManagementView(
+            manager: manager,
+            backgroundManager: backgroundManager,
+            exportFormat: $exportFormat,
+            onExport: beginProjectExport,
+            onImport: beginProjectImport,
+            onMessage: { importErrorMessage = $0 }
+        )
     }
 
     private func beginProjectExport() {
@@ -479,77 +393,6 @@ extension ContentView {
         .buttonStyle(.bordered)
     }
 
-    private var layoutSettingsArea: some View {
-        Form {
-            Section("調整") {
-                Toggle("調整版面", isOn: $isLayoutEditing)
-                if sizeClass != .compact {
-                    Toggle("顯示左側管理欄", isOn: Binding(
-                        get: { !isLeftPanelHidden },
-                        set: { isLeftPanelHidden = !$0 }
-                    ))
-                }
-            }
-
-            Section("Live 預覽") {
-                Picker("預覽大小", selection: previewSizeBinding) {
-                    Text("小").tag(PreviewSize.small)
-                    Text("中").tag(PreviewSize.medium)
-                    Text("大").tag(PreviewSize.large)
-                    Text("自訂").tag(PreviewSize.custom)
-                }
-                .pickerStyle(.segmented)
-
-                HStack {
-                    Text("高度")
-                    Slider(
-                        value: currentPreviewHeightBinding,
-                        in: sizeClass == .compact ? 160...340 : 240...520,
-                        step: 10
-                    )
-                    Text("\(Int(currentPreviewHeight))")
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-            }
-
-            Section("段落按鈕") {
-                Picker("欄數", selection: $segmentColumnCount) {
-                    Text("2").tag(2)
-                    Text("3").tag(3)
-                    Text("4").tag(4)
-                }
-                .pickerStyle(.segmented)
-
-                Picker("大小", selection: segmentCardSizeBinding) {
-                    Text("小").tag(SegmentCardSize.small)
-                    Text("中").tag(SegmentCardSize.medium)
-                    Text("大").tag(SegmentCardSize.large)
-                    Text("自訂").tag(SegmentCardSize.custom)
-                }
-                .pickerStyle(.segmented)
-
-                HStack {
-                    Text("高度")
-                    Slider(value: $segmentCardHeight, in: 56...120, step: 4)
-                    Text("\(Int(segmentCardHeight))")
-                        .monospacedDigit()
-                        .foregroundColor(.secondary)
-                        .frame(width: 44, alignment: .trailing)
-                }
-            }
-
-            Section {
-                Button {
-                    resetLayoutSettings()
-                } label: {
-                    Label("重設版面", systemImage: "arrow.counterclockwise")
-                }
-            }
-        }
-    }
-
     private var previewResizeHandle: some View {
         ZStack {
             Divider()
@@ -590,113 +433,10 @@ extension ContentView {
         sizeClass == .compact ? iphoneLivePreviewHeight : ipadLivePreviewHeight
     }
 
-    private var currentPreviewHeightBinding: Binding<Double> {
-        Binding(
-            get: { currentPreviewHeight },
-            set: { setPreviewHeight($0) }
-        )
-    }
-
-    private var previewSizeBinding: Binding<PreviewSize> {
-        Binding(
-            get: { PreviewSize(height: currentPreviewHeight, isCompact: sizeClass == .compact) },
-            set: { size in
-                if let height = size.height(isCompact: sizeClass == .compact) {
-                    setPreviewHeight(height)
-                }
-            }
-        )
-    }
-
-    private var segmentCardSizeBinding: Binding<SegmentCardSize> {
-        Binding(
-            get: { SegmentCardSize(height: segmentCardHeight) },
-            set: { size in
-                if let height = size.height {
-                    segmentCardHeight = height
-                }
-            }
-        )
-    }
-
-    private func resetLayoutSettings() {
-        withAnimation(.easeInOut(duration: 0.2)) {
-            ipadLivePreviewHeight = 320
-            iphoneLivePreviewHeight = 230
-            segmentColumnCount = 3
-            segmentCardHeight = 80
-            isLeftPanelHidden = false
-            isLayoutEditing = false
-        }
-    }
-
     private var lyricSegmentsArea: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Text("當前歌曲段落選擇")
-                    .font(.headline)
-                Spacer()
-                Button {
-                    withAnimation(.easeInOut(duration: manager.activeStyle.transitionDuration)) {
-                        manager.activeLyricContent = ""
-                    }
-                } label: {
-                    Label("清空文字", systemImage: "xmark.circle")
-                }
-                .buttonStyle(.bordered)
-                .disabled(manager.activeLyricContent.isEmpty)
-            }
-            .padding([.horizontal, .top])
-
-            if let song = manager.selectedSong {
-                ScrollView {
-                    LazyVGrid(columns: lyricSegmentColumns, spacing: 10) {
-                        ForEach(song.segments) { segment in
-                            Button {
-                                withAnimation(.easeInOut(duration: song.style.transitionDuration)) {
-                                    manager.activeStyle = song.style
-                                    manager.activeLyricContent = segment.content
-                                }
-                            } label: {
-                                VStack {
-                                    Text(segment.label)
-                                        .font(.system(size: 18, weight: .bold))
-                                    Text(segment.content)
-                                        .font(.system(size: 10))
-                                        .lineLimit(1)
-                                        .opacity(0.7)
-                                }
-                                .frame(maxWidth: .infinity, minHeight: CGFloat(segmentCardHeight))
-                                .background(manager.activeLyricContent == segment.content ? Color.orange : Color.blue)
-                                .foregroundColor(.white)
-                                .cornerRadius(12)
-                                .shadow(radius: manager.activeLyricContent == segment.content ? 5 : 0)
-                            }
-                        }
-                        Button {
-                            withAnimation(.easeInOut(duration: manager.activeStyle.transitionDuration)) { manager.activeLyricContent = "" }
-                        } label: {
-                            Text("清空文字")
-                                .frame(maxWidth: .infinity, minHeight: CGFloat(segmentCardHeight))
-                                .background(Color.gray.opacity(0.3))
-                                .cornerRadius(12)
-                        }
-                    }
-                    .padding()
-                }
-            } else {
-                ContentUnavailableView("選取歌曲以顯示段落", systemImage: "hand.tap")
-            }
-        }
+        LyricSegmentsPanel(manager: manager, segmentColumnCount: segmentColumnCount, segmentCardHeight: segmentCardHeight)
     }
 
-    private var lyricSegmentColumns: [GridItem] {
-        Array(
-            repeating: GridItem(.flexible()),
-            count: min(max(segmentColumnCount, 2), 4)
-        )
-    }
-    
     private func handleImportResult(_ result: Result<[URL], Error>) {
         do {
             guard let url = try result.get().first else { return }
@@ -725,71 +465,4 @@ extension ContentView {
         return nil
     }
 
-}
-
-private enum PreviewSize: Hashable {
-    case small
-    case medium
-    case large
-    case custom
-
-    init(height: Double, isCompact: Bool) {
-        let small = isCompact ? 180.0 : 260.0
-        let medium = isCompact ? 230.0 : 320.0
-        let large = isCompact ? 300.0 : 420.0
-        if abs(height - small) < 1 {
-            self = .small
-        } else if abs(height - medium) < 1 {
-            self = .medium
-        } else if abs(height - large) < 1 {
-            self = .large
-        } else {
-            self = .custom
-        }
-    }
-
-    func height(isCompact: Bool) -> Double? {
-        switch self {
-        case .small:
-            isCompact ? 180 : 260
-        case .medium:
-            isCompact ? 230 : 320
-        case .large:
-            isCompact ? 300 : 420
-        case .custom:
-            nil
-        }
-    }
-}
-
-private enum SegmentCardSize: Hashable {
-    case small
-    case medium
-    case large
-    case custom
-
-    init(height: Double) {
-        if abs(height - 64) < 1 {
-            self = .small
-        } else if abs(height - 80) < 1 {
-            self = .medium
-        } else if abs(height - 104) < 1 {
-            self = .large
-        } else {
-            self = .custom
-        }
-    }
-
-    var height: Double? {
-        switch self {
-        case .small:
-            64
-        case .medium:
-            80
-        case .large:
-            104
-        case .custom:
-            nil
-        }
-    }
 }
