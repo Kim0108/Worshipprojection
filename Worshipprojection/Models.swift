@@ -244,6 +244,12 @@ struct Song: Identifiable, Codable, Hashable {
   //  static func == (lhs: Song, rhs: Song) -> Bool { lhs.id == rhs.id }
 }
 
+struct SongLibraryFolder: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var songIDs: [UUID] = []
+}
+
 /// A scheduled copy of a library song. The entry ID distinguishes repeated
 /// appearances; sourceSongID links edits back to the library while it exists.
 struct SetlistEntry: Identifiable, Codable, Hashable {
@@ -282,6 +288,7 @@ struct WorshipProjectPackage: Codable {
     var todaySetlist: [Song]
     var todaySetlistIDs: [UUID]? = nil
     var todaySetlistEntries: [SetlistEntry]? = nil
+    var songFolders: [SongLibraryFolder]? = nil
 }
 
 extension UTType {
@@ -363,7 +370,8 @@ extension WorshipProjectPackage {
             exportedAt: exportedAt,
             songs: songs,
             todaySetlist: entries.map(\.song),
-            todaySetlistEntries: entries
+            todaySetlistEntries: entries,
+            songFolders: songFolders
         )
         if let data = try? JSONEncoder().encode(portablePackage) {
             output.append("# PackageJSONBase64: \(data.base64EncodedString())")

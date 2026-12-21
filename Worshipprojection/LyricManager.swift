@@ -151,7 +151,8 @@ class LyricManager: ObservableObject {
         horizontalPaddingRatio: CGFloat = 0.05,
         backgroundDimOpacity: Double = 0.0,
         horizontalAlignment: TextHorizontalAlignment = .center,
-        textColor: Color
+        textColor: Color,
+        folderID: UUID? = nil
     ) {
         let uiColor = UIColor(textColor)
         var red: CGFloat = 1
@@ -178,6 +179,7 @@ class LyricManager: ObservableObject {
         newSong.parseSegments()
         
         allSongs.append(newSong)
+        if let folderID { songLibraryStore.moveSongs([newSong.id], to: folderID) }
     }
 
     func updateSong(_ song: Song) {

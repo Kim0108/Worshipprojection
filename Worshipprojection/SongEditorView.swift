@@ -9,6 +9,7 @@ struct SongEditorView: View {
     var editingSong: Song? = nil
     var editingFromSetlist = false
     var sourceSongID: UUID? = nil
+    var destinationFolderID: UUID? = nil
 
     @State private var title: String = ""
     @State private var rawText: String = ""
@@ -422,7 +423,8 @@ struct SongEditorView: View {
                 horizontalPaddingRatio: CGFloat(horizontalPaddingRatio),
                 backgroundDimOpacity: backgroundDimOpacity,
                 horizontalAlignment: horizontalAlignment,
-                textColor: textColor
+                textColor: textColor,
+                folderID: destinationFolderID
             )
         }
         dismiss()

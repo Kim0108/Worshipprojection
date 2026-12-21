@@ -9,6 +9,10 @@ private struct SongListRowItem: Identifiable {
     let song: Song
 }
 
+private enum SongFolderFilter: Hashable {
+    case all, unfiled, folder(UUID)
+}
+
 struct ContentView: View {
     @EnvironmentObject var manager: LyricManager
     @EnvironmentObject var backgroundManager: BackgroundManager
@@ -31,6 +35,8 @@ struct ContentView: View {
     @State private var importErrorMessage: String?
     @State private var selectedSongIDs = Set<UUID>()
     @State private var isSelectingSongs = false
+    @State private var songFolderFilter: SongFolderFilter = .all
+    @State private var showingSongFolders = false
     @State private var isLayoutEditing = false
     @State private var resizeStartHeight: Double?
     @State private var showingLayoutSettings = false
@@ -65,8 +71,12 @@ struct ContentView: View {
                 manager: manager,
                 editingSong: editingTarget,
                 editingFromSetlist: editingTargetIsSetlist,
-                sourceSongID: editingTargetSourceSongID
+                sourceSongID: editingTargetSourceSongID,
+                destinationFolderID: selectedSongFolderID
             )
+        }
+        .sheet(isPresented: $showingSongFolders) {
+            SongFolderManagerView(store: manager.songLibraryStore)
         }
         .sheet(isPresented: $showingFileManagement) {
             NavigationStack {
@@ -341,6 +351,26 @@ extension ContentView {
             }
             .padding([.horizontal, .top])
 
+            if manager.currentCategory == .all {
+                HStack {
+                    Menu {
+                        Picker("歌曲資料夾", selection: $songFolderFilter) {
+                            Text("所有歌曲").tag(SongFolderFilter.all)
+                            Text("未分類").tag(SongFolderFilter.unfiled)
+                            ForEach(manager.songLibraryStore.folders) { folder in
+                                Text(folder.name).tag(SongFolderFilter.folder(folder.id))
+                            }
+                        }
+                    } label: {
+                        Label(songFolderFilterTitle, systemImage: "folder")
+                    }
+                    Spacer()
+                    Button("管理資料夾") { showingSongFolders = true }
+                        .font(.subheadline)
+                }
+                .padding(.horizontal)
+            }
+
             if isSelectingSongs {
                 HStack(spacing: 10) {
                     Button(role: .destructive) {
@@ -361,6 +391,8 @@ extension ContentView {
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(selectedSongIDs.isEmpty)
+                        songFolderMoveMenu(ids: selectedSongIDs)
+                            .disabled(selectedSongIDs.isEmpty)
                     }
                 }
                 .padding(.horizontal)
@@ -406,6 +438,7 @@ extension ContentView {
                                 manager.removeSetlistEntries(withIDs: [row.id])
                             } label: { Label("從今日流程移除", systemImage: "minus.circle") }
                         } else {
+                            songFolderMoveMenu(ids: [row.sourceSongID])
                             Button(role: .destructive) {
                                 if let idx = manager.allSongs.firstIndex(where: { $0.id == row.sourceSongID }) {
                                     manager.allSongs.remove(at: idx)
@@ -418,7 +451,8 @@ extension ContentView {
                     if manager.currentCategory == .today {
                         manager.removeFromSetlist(at: offsets)
                     } else {
-                        manager.allSongs.remove(atOffsets: offsets)
+                        let ids = Set(offsets.compactMap { currentSongList.indices.contains($0) ? currentSongList[$0].sourceSongID : nil })
+                        manager.allSongs.removeAll { ids.contains($0.id) }
                     }
                 }
             }
@@ -427,6 +461,13 @@ extension ContentView {
         .onChange(of: manager.currentCategory) { _, _ in
             selectedSongIDs.removeAll()
             isSelectingSongs = false
+        }
+        .onChange(of: songFolderFilter) { _, _ in
+            selectedSongIDs.removeAll()
+            isSelectingSongs = false
+        }
+        .onChange(of: manager.songLibraryStore.folders.map(\.id)) { _, ids in
+            if let selectedSongFolderID, !ids.contains(selectedSongFolderID) { songFolderFilter = .all }
         }
         .confirmationDialog("清空今日流程？", isPresented: $showingClearSetlistConfirmation, titleVisibility: .visible) {
             Button("清空今日流程", role: .destructive) { manager.clearTodaySetlist() }
@@ -844,9 +885,41 @@ extension ContentView {
 
     private var currentSongList: [SongListRowItem] {
         if manager.currentCategory == .all {
-            return manager.allSongs.map { SongListRowItem(id: $0.id, sourceSongID: $0.id, song: $0) }
+            let folders = manager.songLibraryStore.folders
+            let songs = manager.allSongs.filter { song in
+                switch songFolderFilter {
+                case .all: return true
+                case .unfiled: return !folders.contains { $0.songIDs.contains(song.id) }
+                case .folder(let id): return folders.first(where: { $0.id == id })?.songIDs.contains(song.id) == true
+                }
+            }
+            return songs.map { SongListRowItem(id: $0.id, sourceSongID: $0.id, song: $0) }
         }
         return manager.todaySetlistEntries.map { SongListRowItem(id: $0.id, sourceSongID: $0.sourceSongID, song: $0.song) }
+    }
+
+    private var selectedSongFolderID: UUID? {
+        if case .folder(let id) = songFolderFilter, manager.currentCategory == .all { return id }
+        return nil
+    }
+
+    private var songFolderFilterTitle: String {
+        switch songFolderFilter {
+        case .all: return "所有歌曲"
+        case .unfiled: return "未分類"
+        case .folder(let id): return manager.songLibraryStore.folders.first(where: { $0.id == id })?.name ?? "所有歌曲"
+        }
+    }
+
+    private func songFolderMoveMenu(ids: Set<UUID>) -> some View {
+        Menu {
+            Button("移至未分類") { manager.songLibraryStore.moveSongs(ids, to: nil) }
+            ForEach(manager.songLibraryStore.folders) { folder in
+                Button(folder.name) { manager.songLibraryStore.moveSongs(ids, to: folder.id) }
+            }
+        } label: {
+            Label("移至資料夾", systemImage: "folder")
+        }
     }
 
     private func toggleSongSelection(_ id: UUID) {
@@ -887,6 +960,73 @@ extension ContentView {
         isSelectingSongs = false
     }
 
+}
+
+private struct SongFolderManagerView: View {
+    @ObservedObject var store: SongLibraryStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var folderName = ""
+    @State private var editingID: UUID?
+    @State private var deletingID: UUID?
+    @State private var showingNameAlert = false
+    @State private var showingDeleteConfirmation = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ForEach(store.folders) { folder in
+                    HStack {
+                        Label(folder.name, systemImage: "folder")
+                        Spacer()
+                        Text("\(folder.songIDs.count) 首").foregroundStyle(.secondary)
+                        Menu {
+                            Button("重新命名") {
+                                editingID = folder.id
+                                folderName = folder.name
+                                showingNameAlert = true
+                            }
+                            Button("刪除資料夾", role: .destructive) {
+                                deletingID = folder.id
+                                showingDeleteConfirmation = true
+                            }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                    }
+                }
+            }
+            .navigationTitle("歌曲資料夾")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("完成") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("新增資料夾", systemImage: "plus") {
+                        editingID = nil
+                        folderName = ""
+                        showingNameAlert = true
+                    }
+                }
+            }
+            .alert(editingID == nil ? "新增資料夾" : "重新命名", isPresented: $showingNameAlert) {
+                TextField("資料夾名稱", text: $folderName)
+                Button("儲存") {
+                    if let editingID { store.renameFolder(editingID, to: folderName) }
+                    else { store.createFolder(named: folderName) }
+                }
+                .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("刪除資料夾？", isPresented: $showingDeleteConfirmation, titleVisibility: .visible) {
+                Button("刪除資料夾", role: .destructive) {
+                    if let deletingID { store.deleteFolder(deletingID) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("歌曲會保留並移至未分類。")
+            }
+        }
+    }
 }
 
 private enum PreviewSize: Hashable {

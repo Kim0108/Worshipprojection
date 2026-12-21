@@ -16,7 +16,8 @@ final class ProjectPackageService {
             exportedAt: Date(),
             songs: songStore.songs,
             todaySetlist: entries.map(\.song),
-            todaySetlistEntries: entries
+            todaySetlistEntries: entries,
+            songFolders: songStore.folders
         )
         return WorshipProjectDocument(package: package, format: format)
     }
@@ -54,6 +55,9 @@ final class ProjectPackageService {
         }
 
         songStore.songs = songs
+        if let folders = package.songFolders {
+            songStore.importFolders(folders, songIDs: importedByOriginalID.mapValues(\.id))
+        }
         setlistStore.entries = entries
         return importedByOriginalID.values.first ?? entries.last?.song ?? songs.first
     }
