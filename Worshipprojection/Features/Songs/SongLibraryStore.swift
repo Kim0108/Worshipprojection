@@ -19,7 +19,7 @@ final class SongLibraryStore: ObservableObject {
         didSet { saveFolders() }
     }
 
-    private let fileURL = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private let fileURL = ProjectStorage.directory
         .appendingPathComponent("songs_v2.json")
     private var foldersURL: URL { fileURL.deletingLastPathComponent().appendingPathComponent("song_folders_v1.json") }
 

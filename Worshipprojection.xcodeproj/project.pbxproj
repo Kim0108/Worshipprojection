@@ -5,6 +5,115 @@
 	};
 	objectVersion = 77;
 	objects = {
+        A90000000000000000000190 /* MultipeerManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Services/LiveOutput/MultipeerManager.swift"; sourceTree = SOURCE_ROOT; };
+        A90000000000000000000191 /* LiveOutputService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Services/LiveOutput/LiveOutputService.swift"; sourceTree = SOURCE_ROOT; };
+        A90000000000000000000192 = {isa = PBXBuildFile; fileRef = A90000000000000000000190; };
+        A90000000000000000000193 = {isa = PBXBuildFile; fileRef = A90000000000000000000191; };
+		A90000000000000000000064 /* MacConsoleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacConsole/MacConsoleApp.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000C8 /* MacConsoleApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000064; };
+		A90000000000000000000065 /* MacConsoleModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacConsole/MacConsoleModel.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000C9 /* MacConsoleModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000065; };
+		A90000000000000000000066 /* MacConsoleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacConsole/MacConsoleView.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000CA /* MacConsoleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000066; };
+		A90000000000000000000067 /* MacProjectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacConsole/MacProjectionView.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000CB /* MacProjectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000067; };
+		A90000000000000000000068 /* MacProjectionWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "MacConsole/MacProjectionWindow.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000CC /* MacProjectionWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000068; };
+		A90000000000000000000069 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Models/Models.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000CD /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A90000000000000000000069; };
+		A9000000000000000000006A /* SongLibraryStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Features/Songs/SongLibraryStore.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000CE /* SongLibraryStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9000000000000000000006A; };
+		A9000000000000000000006B /* SetlistStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Features/Setlist/SetlistStore.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000CF /* SetlistStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9000000000000000000006B; };
+		A9000000000000000000006C /* BackgroundTransitionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Features/Backgrounds/BackgroundTransitionStore.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000D0 /* BackgroundTransitionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9000000000000000000006C; };
+		A9000000000000000000006D /* BackgroundPlaybackCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Features/Backgrounds/BackgroundPlaybackCoordinator.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000D1 /* BackgroundPlaybackCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9000000000000000000006D; };
+		A9000000000000000000006E /* ProjectPackageService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Services/ProjectPackageService.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000D2 /* ProjectPackageService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9000000000000000000006E; };
+		A9000000000000000000006F /* WebTeleprompterServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "Worshipprojection/Services/LiveOutput/WebTeleprompterServer.swift"; sourceTree = SOURCE_ROOT; };
+		A900000000000000000000D3 /* WebTeleprompterServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9000000000000000000006F; };
+		A90000000000000000000001 /* Mac Console Sources */ = {isa = PBXGroup; children = (
+                A90000000000000000000190,
+                A90000000000000000000191,
+				A90000000000000000000064,
+				A90000000000000000000065,
+				A90000000000000000000066,
+				A90000000000000000000067,
+				A90000000000000000000068,
+				A90000000000000000000069,
+				A9000000000000000000006A,
+				A9000000000000000000006B,
+				A9000000000000000000006C,
+				A9000000000000000000006D,
+				A9000000000000000000006E,
+				A9000000000000000000006F,
+			); name = "Mac Console Sources"; sourceTree = "<group>"; };
+		A90000000000000000000002 /* Mac Console */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "WorshipProjection Console.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A90000000000000000000003 /* Mac Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (
+                A90000000000000000000192,
+                A90000000000000000000193,
+				A900000000000000000000C8,
+				A900000000000000000000C9,
+				A900000000000000000000CA,
+				A900000000000000000000CB,
+				A900000000000000000000CC,
+				A900000000000000000000CD,
+				A900000000000000000000CE,
+				A900000000000000000000CF,
+				A900000000000000000000D0,
+				A900000000000000000000D1,
+				A900000000000000000000D2,
+				A900000000000000000000D3,
+			); runOnlyForDeploymentPostprocessing = 0; };
+		A90000000000000000000004 /* Mac Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A90000000000000000000005 /* Mac Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		A90000000000000000000006 /* WorshipProjection Console */ = {isa = PBXNativeTarget; buildConfigurationList = A90000000000000000000007; buildPhases = (A90000000000000000000003, A90000000000000000000004, A90000000000000000000005,); buildRules = (); dependencies = (); name = "WorshipProjection Console"; productName = "WorshipProjection Console"; productReference = A90000000000000000000002; productType = "com.apple.product-type.application"; };
+		A90000000000000000000007 = {isa = XCConfigurationList; buildConfigurations = (A90000000000000000000008, A90000000000000000000009,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+		A90000000000000000000008 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                SDKROOT = macosx;
+                SUPPORTED_PLATFORMS = macosx;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                PRODUCT_BUNDLE_IDENTIFIER = pschurch.Worshipprojection.console;
+                PRODUCT_NAME = "WorshipProjection Console";
+                MARKETING_VERSION = 1.0;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = MacConsole/Info.plist;
+                CODE_SIGN_STYLE = Automatic;
+                DEVELOPMENT_TEAM = 7B53369GWK;
+                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+                SWIFT_APPROACHABLE_CONCURRENCY = YES;
+                SWIFT_VERSION = 5.0;
+                SWIFT_EMIT_LOC_STRINGS = YES;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+            };
+            name = Debug;
+        };
+		A90000000000000000000009 = {
+            isa = XCBuildConfiguration;
+            buildSettings = {
+                SDKROOT = macosx;
+                SUPPORTED_PLATFORMS = macosx;
+                MACOSX_DEPLOYMENT_TARGET = 14.0;
+                PRODUCT_BUNDLE_IDENTIFIER = pschurch.Worshipprojection.console;
+                PRODUCT_NAME = "WorshipProjection Console";
+                MARKETING_VERSION = 1.0;
+                CURRENT_PROJECT_VERSION = 1;
+                GENERATE_INFOPLIST_FILE = YES;
+                INFOPLIST_FILE = MacConsole/Info.plist;
+                CODE_SIGN_STYLE = Automatic;
+                DEVELOPMENT_TEAM = 7B53369GWK;
+                SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+                SWIFT_APPROACHABLE_CONCURRENCY = YES;
+                SWIFT_VERSION = 5.0;
+                SWIFT_EMIT_LOC_STRINGS = YES;
+                LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";
+            };
+            name = Release;
+        };
 
 /* Begin PBXFileReference section */
 		3B3E101C2F95393400516E89 /* Worshipprojection.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Worshipprojection.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -46,6 +155,7 @@
 			isa = PBXGroup;
 			children = (
 				3B3E101E2F95393400516E89 /* Worshipprojection */,
+				A90000000000000000000001,
 				3B3E101D2F95393400516E89 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -54,6 +164,7 @@
 			isa = PBXGroup;
 			children = (
 				3B3E101C2F95393400516E89 /* Worshipprojection.app */,
+				A90000000000000000000002,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -113,6 +224,7 @@
 			projectRoot = "";
 			targets = (
 				3B3E101B2F95393400516E89 /* Worshipprojection */,
+				A90000000000000000000006,
 			);
 		};
 /* End PBXProject section */
