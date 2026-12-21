@@ -30,6 +30,17 @@ final class SongLibraryStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([SongLibraryFolder].self, from: data) { folders = decoded }
     }
 
+    func song(withID id: UUID) -> Song? {
+        songs.first { $0.id == id }
+    }
+
+    func updateExisting(_ song: Song, sourceID: UUID) {
+        guard let index = songs.firstIndex(where: { $0.id == sourceID }) else { return }
+        var updated = song
+        updated.id = sourceID
+        songs[index] = updated
+    }
+
     func createFolder(named name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return }
